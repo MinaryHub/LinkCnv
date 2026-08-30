@@ -1,0 +1,26 @@
+# /opt/linkcnv/docker-compose.yml  — image tag comes from /etc/linkcnv/version.env (managed by updater)
+services:
+  core:
+    image: ${LINKCNV_IMAGE:-ghcr.io/smic/linkcnv}:${LINKCNV_TAG:-latest}
+    container_name: linkcnv-core
+    restart: unless-stopped
+    network_mode: host            # :8080 UI/API, mDNS, Modbus TCP
+    privileged: true              # GPIO (/dev/gpiochip*), RS485 (/dev/ttyUSB*)
+    volumes:
+      - /var/lib/linkcnv/data:/data
+      - /run/linkcnv:/run/linkcnv     # updater socket
+      - /dev:/dev
+    environment:
+      - LINKCNV_UPDATER_SOCK=/run/linkcnv/updater.sock
+      - LINKCNV_MQTT_HOST=127.0.0.1
+      - LINKCNV_LOG=INFO
+    depends_on: [mqtt]
+
+  mqtt:
+    image: eclipse-mosquitto:2
+    container_name: linkcnv-mqtt
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - ./mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - /var/lib/linkcnv/mqtt:/mosquitto/data

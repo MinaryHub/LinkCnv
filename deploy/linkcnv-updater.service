@@ -1,0 +1,17 @@
+[Unit]
+Description=LinkCnv OTA updater
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+Type=simple
+EnvironmentFile=-/etc/linkcnv/updater.env
+ExecStartPre=/usr/bin/python3 /opt/linkcnv/updater/linkcnv_updater.py --recover
+ExecStart=/usr/bin/python3 /opt/linkcnv/updater/linkcnv_updater.py
+Restart=always
+RestartSec=5
+RuntimeDirectory=linkcnv
+RuntimeDirectoryMode=0755
+
+[Install]
+WantedBy=multi-user.target

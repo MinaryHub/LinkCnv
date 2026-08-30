@@ -1,0 +1,78 @@
+# LinkCnv — 컨베이어 단위 모듈 제어 소프트웨어
+
+라즈베리파이 5급 저가 하드웨어에서 **컨베이어 한 대(단위 모듈)** 를 제어하고, 이 모듈들을 앞/뒤로 연결해 물류 라인을 구성하기 위한 소프트웨어입니다.
+컨베이어 구조(벨트/롤러/분기 등)는 코드가 아닌 **프로파일(설정)** 로 정의하므로, 어떤 컨베이어든 웹 UI에서 설정·조작할 수 있습니다.
+
+```
+UI(React) ── HTTP/WS ── linkcnv-core(FastAPI, 제어루프) ── HAL ── GPIO / RS485 Modbus RTU / Modbus TCP
+                                │
+                       MQTT · REST · Modbus TCP 서버  ←→  앞/뒤 컨베이어 · 상위(WMS/MES/PLC) · 로봇
+                                │
+                       OTA updater(호스트 systemd) ── 서명된 매니페스트 · 자동 롤백
+```
+
+## 기능 (Phase 1 + Phase 2 — 현재)
+- 상태기계: `init → idle → running → jam/fault → idle`, `manual`, 최우선 `estop`
+- 시퀀서: 입구/출구 센서 기반 이송, 잼 감지(이송 타임아웃·출구 막힘), 축적(출구 정지·스토퍼), 방출 지연, 무부하 정지
+- HAL 플러그인: `sim`(시뮬레이션), `gpio`(Pi GPIO HAT), `modbus_rtu`(RS485 인버터/BLDC), `modbus_tcp`(리모트 I/O)
+- 웹 UI(터치패널용): 대시보드(실시간 컨베이어 뷰·제어), 수동 조작(조그/출력), 프로파일 편집기(폼/JSON, 템플릿), 알람/이벤트 로그, OTA
+- 안전: E-Stop(NC) 최우선 정지, 오버로드 입력, 모터 폴트, I/O 버스 오류 → Fault, 워치독
+- REST + WebSocket API, SQLite 이벤트 로그
+- **앞/뒤 컨베이어 연계(Phase 2)**: Ready/Busy 핸드셰이크를 하드와이어 I/O·MQTT·둘 다로 지원, 하류 미준비 시 출구 홀드, 상류 BUSY 시 자동 운전, 캐리어(이송물) ID 전달, 인계 타임아웃 경고, MQTT `discovery` 로 이웃 자동 탐색, `cmd`/`status`/`alarm` 토픽
+- OTA: Docker 이미지 태그 전환, ed25519 서명 매니페스트, 헬스체크 실패 시 자동 롤백, 전원 차단 복구
+
+## 빠른 시작 (개발 PC, 시뮬레이션)
+```bash
+# 백엔드
+cd core && python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
+.venv/bin/python -m linkcnv.main --port 8080        # http://localhost:8080  (ui/dist 있으면 UI 포함 서빙)
+.venv/bin/python -m pytest -q                        # 테스트
+
+# 프론트엔드(개발 모드, /api·/ws 는 8080 으로 프록시)
+cd ui && pnpm install && pnpm dev                    # http://localhost:5173
+pnpm build                                           # -> ui/dist (core 가 정적 서빙)
+
+# 또는 도커로 한 번에
+docker compose up --build                            # http://localhost:8080
+```
+**두 모듈 연결 데모(브로커 없이, 한 PC에서):**
+```bash
+export LINKCNV_MQTT_INMEMORY=1   # 같은 프로세스 안에서만 유효 → 아래처럼 실제 브로커 사용 권장
+# 실제 브로커: docker run -d -p 1883:1883 eclipse-mosquitto:2 mosquitto -c /mosquitto-no-auth.conf
+LINKCNV_DATA=/tmp/A LINKCNV_DEFAULT_PROFILE=line_sim_A.yaml .venv/bin/python -m linkcnv.main --port 8080 &
+LINKCNV_DATA=/tmp/B LINKCNV_DEFAULT_PROFILE=line_sim_B.yaml .venv/bin/python -m linkcnv.main --port 8081 &
+# A(8080)에서 운전 → 물품 투입 → 출구 도달 시 BUSY → B(8081) 자동 운전, 캐리어 ID 전달
+```
+
+첫 실행 시 `profiles/belt_1motor_sim.yaml` 이 활성 프로파일로 복사됩니다(`~/.linkcnv/profile.yaml`). 대시보드의 "물품 투입" 버튼으로 이송을 시뮬레이션할 수 있습니다.
+
+## 라즈베리파이 설치
+```bash
+git clone <repo> && cd LinkCnv
+sudo ./deploy/install.sh ghcr.io/<org>/linkcnv 0.1.0
+# UI: http://<pi-ip>:8080  /  http://linkcnv-<serial>.local:8080
+```
+설치 후 UI → 프로파일 → 템플릿 `belt_1motor_gpio_rtu.yaml` 을 불러와 GPIO 핀·RS485 포트·인버터 레지스터 맵을 현장에 맞게 수정하고 저장합니다.
+OTA 사용 시 `/etc/linkcnv/ota_pub.key`(공개키)와 `/etc/linkcnv/updater.env`(매니페스트 URL)를 설정합니다. 자세한 내용은 [docs/ota.md](docs/ota.md).
+
+## 저장소 구조
+| 경로 | 내용 |
+|---|---|
+| `core/linkcnv/config` | 프로파일 스키마(pydantic)·로더 |
+| `core/linkcnv/hal` | 드라이버 추상화 + sim/gpio/modbus |
+| `core/linkcnv/control` | 상태기계·시퀀서·알람·컨트롤러(제어루프) |
+| `core/linkcnv/api` | REST/WS 라우터 |
+| `core/linkcnv/store` | SQLite 이벤트 로그 |
+| `core/linkcnv/link`, `northbound` | Phase 2/3 (앞뒤 연계, 상위/로봇) |
+| `ui/` | React + Vite + Tailwind UI |
+| `updater/` | OTA 에이전트, 매니페스트 서명 툴 |
+| `deploy/` | Dockerfile, compose, systemd, install.sh |
+| `profiles/` | 컨베이어 프로파일 템플릿 |
+| `docs/` | 아키텍처·프로토콜·하드웨어·OTA 문서 |
+
+## 로드맵
+- ~~Phase 2 앞/뒤 연계~~ 완료 (mDNS는 install.sh 의 avahi 호스트명 `linkcnv-<serial>.local` 로 대체)
+- **Phase 3** 상위/로봇 연계: MQTT 표준 토픽, Modbus TCP 서버(PLC 맵), 로봇 픽/플레이스 핸드셰이크, 라인 구성 툴, 플릿 OTA
+- **Phase 4** EtherCAT/CANopen, OPC UA, 권한, 다국어, 예지 진단
+
+문서: [아키텍처](docs/architecture.md) · [API/프로토콜](docs/protocol.md) · [하드웨어 배선](docs/hardware.md) · [OTA](docs/ota.md)

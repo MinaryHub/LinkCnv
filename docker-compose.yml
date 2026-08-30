@@ -1,0 +1,27 @@
+# Dev compose: builds locally, sim profile. Production compose is deploy/docker-compose.yml
+services:
+  core:
+    build: { context: ., dockerfile: deploy/Dockerfile }
+    image: linkcnv:dev
+    container_name: linkcnv-core
+    restart: unless-stopped
+    network_mode: host            # :8080 UI/API, mDNS, Modbus TCP
+    
+    volumes:
+      - ./.data:/data
+      
+      
+    environment:
+      - LINKCNV_UPDATER_SOCK=/run/linkcnv/updater.sock
+      - LINKCNV_MQTT_HOST=127.0.0.1
+      - LINKCNV_LOG=INFO
+    depends_on: [mqtt]
+
+  mqtt:
+    image: eclipse-mosquitto:2
+    container_name: linkcnv-mqtt
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - ./deploy/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./.data/mqtt:/mosquitto/data

@@ -1,0 +1,29 @@
+# Belt conveyor on Raspberry Pi: sensors/relays via GPIO HAT, inverter via RS485 Modbus RTU.
+# Register map below is an example (LS/LG iS7-style) - adjust to your inverter manual.
+version: 1
+module: { id: CNV-01, name: Belt Conveyor, type: belt, length_mm: 1500, width_mm: 500 }
+drivers:
+  - { name: gpio, kind: gpio, params: { pull_up: true, active_high: true } }
+  - { name: rs485, kind: modbus_rtu, params: { port: /dev/ttyUSB0, baudrate: 9600, parity: N, timeout: 0.3 } }
+motors:
+  - name: main
+    driver: rs485
+    addr: 1
+    max_hz: 60
+    freq_scale: 100          # 0.01 Hz units
+    regs: { cmd: 0x0006, freq: 0x0005, status: 0x000E, out_freq: 0x000A, current: 0x0008, fault_code: 0x000F, current_scale: 10, fault_mask: 0x0008 }
+    cmd_words: { fwd: 2, rev: 4, stop: 1, reset: 8 }
+actuators:
+  - { name: stopper, driver: gpio, do: 5, kind: stopper }
+  - { name: lamp_run, driver: gpio, do: 6, kind: lamp }
+sensors:
+  - { name: in_pe,  driver: gpio, di: 17, role: entry }
+  - { name: out_pe, driver: gpio, di: 27, role: exit }
+  - { name: estop,  driver: gpio, di: 22, role: estop, nc: true }
+  - { name: ovl,    driver: gpio, di: 23, role: overload }
+handshake:
+  upstream:   { mode: hw, driver: gpio, ready_do: 12, busy_di: 16 }
+  downstream: { mode: hw, driver: gpio, ready_di: 20, busy_do: 21 }
+recipes:
+  default: { speed_pct: 60, direction: fwd, jam_timeout_ms: 8000 }
+active_recipe: default

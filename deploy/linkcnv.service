@@ -1,0 +1,15 @@
+[Unit]
+Description=LinkCnv conveyor controller (docker compose)
+After=docker.service linkcnv-updater.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/linkcnv
+EnvironmentFile=/etc/linkcnv/version.env
+ExecStart=/usr/bin/docker compose --env-file /etc/linkcnv/version.env up -d
+ExecStop=/usr/bin/docker compose down
+
+[Install]
+WantedBy=multi-user.target

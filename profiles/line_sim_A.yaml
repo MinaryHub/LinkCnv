@@ -1,0 +1,18 @@
+# Two-module simulated line, module A (upstream). Pair with line_sim_B.yaml. MQTT handshake.
+version: 1
+module: { id: CNV-A, name: Line A (sim), type: belt, length_mm: 1200 }
+drivers:
+  - { name: sim, kind: sim, params: { mm_per_s: 600 } }
+motors: [ { name: main, driver: sim, addr: 1, max_hz: 60 } ]
+actuators: [ { name: stopper, driver: sim, do: 5, kind: stopper } ]
+sensors:
+  - { name: in_pe,  driver: sim, di: 17, role: entry }
+  - { name: out_pe, driver: sim, di: 27, role: exit }
+  - { name: estop,  driver: sim, di: 22, role: estop, nc: true }
+handshake:
+  downstream: { mode: mqtt, module_id: CNV-B }
+  hold_ms: 300
+mqtt: { enabled: true, host: 127.0.0.1 }
+recipes:
+  default: { speed_pct: 60, direction: fwd, jam_timeout_ms: 8000 }
+active_recipe: default

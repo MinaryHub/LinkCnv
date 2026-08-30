@@ -1,0 +1,19 @@
+# Two-module simulated line, module B (downstream of CNV-A). Auto-starts when A signals BUSY.
+version: 1
+module: { id: CNV-B, name: Line B (sim), type: roller, length_mm: 1500 }
+drivers:
+  - { name: sim, kind: sim, params: { mm_per_s: 500 } }
+motors: [ { name: main, driver: sim, addr: 1, max_hz: 50 } ]
+actuators: [ { name: stopper, driver: sim, do: 5, kind: stopper } ]
+sensors:
+  - { name: in_pe,  driver: sim, di: 17, role: entry }
+  - { name: out_pe, driver: sim, di: 27, role: exit }
+  - { name: estop,  driver: sim, di: 22, role: estop, nc: true }
+handshake:
+  upstream: { mode: mqtt, module_id: CNV-A }
+  auto_start: true
+  handoff_timeout_ms: 5000
+mqtt: { enabled: true, host: 127.0.0.1 }
+recipes:
+  default: { speed_pct: 60, direction: fwd, jam_timeout_ms: 8000, stop_at_exit: true }
+active_recipe: default

@@ -1,0 +1,41 @@
+from __future__ import annotations
+
+from ..config.schema import DriverCfg, DriverKind, Profile
+from .base import Driver
+from .sim import SimDriver
+
+
+def make_driver(cfg: DriverCfg) -> Driver:
+    if cfg.kind == DriverKind.sim:
+        return SimDriver(cfg.name, cfg.params)
+    if cfg.kind == DriverKind.gpio:
+        from .gpio import GpioDriver
+        return GpioDriver(cfg.name, cfg.params)
+    if cfg.kind == DriverKind.modbus_rtu:
+        from .modbus import ModbusRtuDriver
+        return ModbusRtuDriver(cfg.name, cfg.params)
+    if cfg.kind == DriverKind.modbus_tcp:
+        from .modbus import ModbusTcpDriver
+        return ModbusTcpDriver(cfg.name, cfg.params)
+    raise ValueError(f"unknown driver kind {cfg.kind}")
+
+
+def build_drivers(profile: Profile) -> dict[str, Driver]:
+    drivers = {d.name: make_driver(d) for d in profile.drivers}
+    # auto-wire sim physics to sensor roles / stoppers so sim "just works"
+    for d in drivers.values():
+        if isinstance(d, SimDriver):
+            for s in profile.sensors:
+                if s.driver != d.name:
+                    continue
+                if s.role.value == "entry":
+                    d.entry_ch = s.di
+                elif s.role.value == "exit":
+                    d.exit_ch = s.di
+                elif s.role.value == "estop":
+                    d.estop_ch = s.di
+                    d.di[s.di] = s.nc  # healthy: NC contact closed == HIGH
+            d.params.setdefault("stopper_chs", [a.do for a in profile.actuators
+                                                if a.driver == d.name and a.kind == "stopper"])
+            d.length_mm = float(d.params.get("length_mm", profile.module.length_mm))
+    return drivers

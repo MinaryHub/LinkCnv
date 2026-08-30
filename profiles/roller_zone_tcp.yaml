@@ -1,0 +1,18 @@
+# Two-zone roller conveyor with accumulation. I/O and BLDC roller drivers over Modbus TCP remote I/O.
+version: 1
+module: { id: CNV-02, name: Roller Zone Conveyor, type: roller, length_mm: 2000, width_mm: 600 }
+drivers:
+  - { name: rio, kind: modbus_tcp, params: { host: 192.168.10.20, port: 502, io_unit: 1 } }
+motors:
+  - { name: zone1, driver: rio, addr: 2, max_hz: 50, regs: { cmd: 0x2000, freq: 0x2001, status: 0x2100, out_freq: 0x2103 }, cmd_words: { fwd: 1, rev: 2, stop: 5, reset: 7 } }
+  - { name: zone2, driver: rio, addr: 3, max_hz: 50, regs: { cmd: 0x2000, freq: 0x2001, status: 0x2100, out_freq: 0x2103 }, cmd_words: { fwd: 1, rev: 2, stop: 5, reset: 7 } }
+actuators:
+  - { name: stopper, driver: rio, do: 0, kind: stopper }
+sensors:
+  - { name: in_pe,  driver: rio, di: 0, role: entry }
+  - { name: mid_pe, driver: rio, di: 1, role: mid }
+  - { name: out_pe, driver: rio, di: 2, role: exit }
+  - { name: estop,  driver: rio, di: 7, role: estop, nc: true }
+recipes:
+  default: { speed_pct: 50, direction: fwd, jam_timeout_ms: 10000, stop_at_exit: true }
+active_recipe: default

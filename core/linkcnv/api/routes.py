@@ -1,0 +1,200 @@
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
+
+from .. import __version__
+from ..config import Profile, list_profiles, load_profile, profiles_dir, save_profile
+from .deps import ctx
+
+router = APIRouter(prefix="/api")
+
+
+def _err(e: Exception) -> HTTPException:
+    return HTTPException(status_code=409, detail=str(e))
+
+
+# ---------------------------------------------------------------- status
+@router.get("/status")
+async def status() -> dict:
+    return ctx().controller.snapshot()
+
+
+@router.get("/health")
+async def health() -> dict:
+    c = ctx().controller
+    age = c.snapshot()["loop_age_ms"]
+    ok = age < c.profile.watchdog_ms
+    return {"ok": ok, "version": __version__, "loop_age_ms": age, "state": c.sm.state}
+
+
+# ---------------------------------------------------------------- control
+class JogReq(BaseModel):
+    motor: str | None = None
+    direction: str = "fwd"
+    speed_pct: float = 30
+    run: bool = True
+
+
+@router.post("/control/{action}")
+async def control(action: str) -> dict:
+    if action not in ("start", "stop", "reset", "manual", "auto", "release"):
+        raise HTTPException(404, "unknown action")
+    try:
+        res = await ctx().controller.send(action)
+    except Exception as e:  # noqa: BLE001
+        raise _err(e)
+    await ctx().store.add("command", {"action": action, "result": res})
+    return res
+
+
+@router.post("/control/jog")
+async def jog(req: JogReq) -> dict:
+    try:
+        return await ctx().controller.send("jog", **req.model_dump())
+    except Exception as e:  # noqa: BLE001
+        raise _err(e)
+
+
+class RecipeReq(BaseModel):
+    name: str
+
+
+@router.post("/control/recipe")
+async def set_recipe(req: RecipeReq) -> dict:
+    try:
+        res = await ctx().controller.send("recipe", name=req.name)
+        save_profile(ctx().controller.profile)
+        return res
+    except Exception as e:  # noqa: BLE001
+        raise _err(e)
+
+
+class CarrierReq(BaseModel):
+    id: str
+    at_exit: bool = False
+
+
+@router.post("/control/carrier")
+async def set_carrier(req: CarrierReq) -> dict:
+    """Assign a carrier/item id (e.g. from a barcode reader or WMS) to the next entering item."""
+    try:
+        return await ctx().controller.send("carrier", **req.model_dump())
+    except Exception as e:  # noqa: BLE001
+        raise _err(e)
+
+
+# ---------------------------------------------------------------- io
+class DoReq(BaseModel):
+    value: bool
+
+
+@router.post("/io/do/{name}")
+async def set_do(name: str, req: DoReq) -> dict:
+    try:
+        return await ctx().controller.send("set_do", name=name, value=req.value)
+    except Exception as e:  # noqa: BLE001
+        raise _err(e)
+
+
+# ---------------------------------------------------------------- alarms / events
+@router.get("/alarms")
+async def alarms() -> list[dict]:
+    return ctx().controller.alarms.snapshot()
+
+
+@router.post("/alarms/{code}/ack")
+async def ack(code: str) -> dict:
+    return await ctx().controller.send("ack", code=code)
+
+
+@router.get("/events")
+async def events(kind: str | None = None, limit: int = 200) -> list[dict]:
+    return await ctx().store.list(kind, min(limit, 2000))
+
+
+# ---------------------------------------------------------------- config
+@router.get("/config/profile")
+async def get_profile() -> dict:
+    return ctx().controller.profile.model_dump(mode="json")
+
+
+@router.put("/config/profile")
+async def put_profile(profile: Profile) -> dict:
+    c = ctx().controller
+    save_profile(profile)
+    await c.reload(profile)
+    await ctx().store.add("config", {"action": "profile_saved", "module": profile.module.id})
+    return {"ok": True, "state": c.sm.state}
+
+
+@router.post("/config/profile/validate")
+async def validate_profile(profile: Profile) -> dict:
+    return {"ok": True, "module": profile.module.model_dump()}
+
+
+@router.get("/config/profiles")
+async def profiles() -> list[dict]:
+    return list_profiles()
+
+
+@router.get("/config/profiles/{file}")
+async def profile_template(file: str) -> dict:
+    p = profiles_dir() / file
+    if not p.exists() or p.suffix != ".yaml":
+        raise HTTPException(404, "not found")
+    return load_profile(p).model_dump(mode="json")
+
+
+@router.get("/config/schema")
+async def profile_schema() -> dict:
+    return Profile.model_json_schema()
+
+
+# ---------------------------------------------------------------- sim (dev)
+class SimReq(BaseModel):
+    op: str
+    id: str | None = None
+    ch: int | None = None
+    value: bool | None = None
+    motor: str | None = None
+    code: int | None = None
+    pressed: bool | None = None
+
+
+@router.post("/sim")
+async def sim(req: SimReq) -> Any:
+    try:
+        return await ctx().controller.send("sim", **{k: v for k, v in req.model_dump().items()
+                                                    if v is not None})
+    except Exception as e:  # noqa: BLE001
+        raise _err(e)
+
+
+# ---------------------------------------------------------------- ota
+@router.get("/ota/status")
+async def ota_status() -> dict:
+    return await ctx().ota.status()
+
+
+@router.post("/ota/check")
+async def ota_check() -> dict:
+    return await ctx().ota.check()
+
+
+@router.post("/ota/apply")
+async def ota_apply() -> dict:
+    try:
+        return await ctx().ota.apply()
+    except Exception as e:  # noqa: BLE001
+        raise _err(e)
+
+
+@router.post("/ota/rollback")
+async def ota_rollback() -> dict:
+    try:
+        return await ctx().ota.rollback()
+    except Exception as e:  # noqa: BLE001
+        raise _err(e)

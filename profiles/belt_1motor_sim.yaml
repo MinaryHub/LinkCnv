@@ -1,0 +1,20 @@
+# Basic belt conveyor, 1 motor, entry/exit photo-eyes, E-Stop. Simulation driver.
+version: 1
+module: { id: CNV-01, name: Belt Conveyor (sim), type: belt, length_mm: 1500, width_mm: 500 }
+drivers:
+  - { name: sim, kind: sim, params: { mm_per_s: 600 } }
+motors:
+  - { name: main, driver: sim, addr: 1, max_rpm: 1750, max_hz: 60 }
+actuators:
+  - { name: stopper, driver: sim, do: 5, kind: stopper }
+  - { name: lamp_run, driver: sim, do: 6, kind: lamp }
+sensors:
+  - { name: in_pe,  driver: sim, di: 17, role: entry }
+  - { name: out_pe, driver: sim, di: 27, role: exit }
+  - { name: estop,  driver: sim, di: 22, role: estop, nc: true }
+recipes:
+  default: { speed_pct: 60, direction: fwd, jam_timeout_ms: 8000 }
+  slow:    { speed_pct: 30, direction: fwd, jam_timeout_ms: 15000 }
+  accumulate: { speed_pct: 60, direction: fwd, jam_timeout_ms: 8000, stop_at_exit: true }
+active_recipe: default
+control_period_ms: 20

@@ -1,0 +1,430 @@
+"""Controller: owns drivers, state machine, sequencer and the single control loop.
+
+API layers never touch hardware directly - they push Commands into the queue
+and read `snapshot()`. The loop runs every `profile.control_period_ms`.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+from ..config.schema import Profile, SensorRole
+from ..hal import Driver, HalError, MotorStatus, build_drivers
+from ..hal.sim import SimDriver
+from ..link import InMemoryBus, LinkManager, MqttBus, PahoBus
+from .alarms import AlarmManager
+from .sequencer import Sequencer
+from .state_machine import Event, State, StateMachine
+
+log = logging.getLogger("linkcnv.control")
+
+
+@dataclass
+class Command:
+    name: str
+    args: dict = field(default_factory=dict)
+    fut: asyncio.Future | None = None
+
+
+class Controller:
+    def __init__(self, profile: Profile, on_event: Callable[[str, dict], Any] | None = None,
+                 bus_factory: Callable[[Profile], MqttBus | None] | None = None):
+        self.profile = profile
+        self.bus_factory = bus_factory or default_bus_factory
+        self.link: LinkManager | None = None
+        self.sm = StateMachine()
+        self.alarms = AlarmManager()
+        self.seq = Sequencer(profile)
+        self.drivers: dict[str, Driver] = {}
+        self.queue: asyncio.Queue[Command] = asyncio.Queue()
+        self.on_event = on_event or (lambda kind, data: None)
+        self.sensors: dict[str, bool] = {}
+        self.outputs: dict[str, bool] = {}
+        self.motors: dict[str, MotorStatus] = {}
+        self._motor_cmd: dict[str, tuple[bool, str, float]] = {}   # last applied (run, dir, pct)
+        self._manual_motor: dict[str, tuple[str, float]] = {}
+        self._task: asyncio.Task | None = None
+        self._stop = asyncio.Event()
+        self.last_loop_ts = time.monotonic()
+        self.loop_ms = 0.0
+        self.hal_errors = 0
+        self._debounce: dict[str, tuple[bool, float]] = {}
+        self.started_at = time.time()
+        self.alarms.on_raise = lambda a: self.on_event("alarm", a.to_dict())
+        self.alarms.on_clear = lambda a: self.on_event("alarm_clear", a.to_dict())
+
+    # ------------------------------------------------------------ lifecycle
+    async def start(self) -> None:
+        self.drivers = build_drivers(self.profile)
+        for d in self.drivers.values():
+            try:
+                await d.open()
+            except HalError as e:
+                self.alarms.raise_("HAL_OPEN", f"driver {d.name}: {e}", "critical")
+        for m in self.profile.motors:
+            drv = self.drivers[m.driver]
+            if drv.connected:
+                await drv.motor_setup(m)
+        for a in self.profile.actuators:
+            await self._write_do(a.name, a.default_on)
+        bus = self.bus_factory(self.profile)
+        h = self.profile.handshake
+        if bus is not None or h.upstream.mode != "none" or h.downstream.mode != "none":
+            self.link = LinkManager(self.profile, self.drivers, bus, self)
+            self.seq.downstream_ready = self.link.downstream_ready
+            await self.link.start()
+        if not self.alarms.has_blocking():
+            self.sm.fire(Event.ready)
+        else:
+            self.sm.state = State.fault
+        self._stop.clear()
+        self._task = asyncio.create_task(self._run(), name="linkcnv-control-loop")
+        self.on_event("state", {"state": self.sm.state})
+
+    async def stop(self) -> None:
+        self._stop.set()
+        if self._task:
+            try:
+                await asyncio.wait_for(self._task, timeout=2)
+            except (TimeoutError, asyncio.CancelledError):
+                self._task.cancel()
+        if self.link:
+            await self.link.stop()
+            self.link = None
+        await self._all_off()
+        for d in self.drivers.values():
+            try:
+                await d.close()
+            except Exception:  # noqa: BLE001
+                pass
+
+    async def reload(self, profile: Profile) -> None:
+        await self.stop()
+        self.profile = profile
+        self.seq = Sequencer(profile)
+        self.sm = StateMachine()
+        self.alarms.clear_all()
+        await self.start()
+
+    # ------------------------------------------------------------ commands
+    async def send(self, cmd: str, **args) -> Any:
+        fut = asyncio.get_running_loop().create_future()
+        await self.queue.put(Command(cmd, args, fut))
+        return await asyncio.wait_for(fut, timeout=3)
+
+    async def _handle_direct(self, name: str, **args) -> Any:
+        """Run a command inline from within the control loop (used by LinkManager)."""
+        return await self._handle(Command(name, args))
+
+    async def _handle(self, cmd: Command) -> Any:
+        n, a = cmd.name, cmd.args
+        if n == "start":
+            if self.alarms.has_blocking():
+                raise RuntimeError("active alarms - reset first")
+            if self.sm.fire(Event.start) is None:
+                raise RuntimeError(f"cannot start from {self.sm.state}")
+            self.seq.reset()
+        elif n == "stop":
+            if self.sm.state == State.manual:
+                self._manual_motor.clear()
+            elif self.sm.fire(Event.stop) is None:
+                raise RuntimeError(f"cannot stop from {self.sm.state}")
+        elif n == "reset":
+            if self.sm.state == State.estop and self._estop_active():
+                raise RuntimeError("E-Stop still active")
+            for m in self.profile.motors:
+                drv = self.drivers[m.driver]
+                if drv.connected:
+                    try:
+                        await drv.motor_reset(m)
+                    except HalError:
+                        pass
+            self.alarms.clear_all()
+            self.hal_errors = 0
+            if self.sm.state in (State.jam, State.fault, State.estop):
+                self.sm.fire(Event.reset)
+            elif self.sm.state == State.init:
+                self.sm.fire(Event.ready)
+        elif n == "manual":
+            if self.sm.fire(Event.manual) is None:
+                raise RuntimeError(f"cannot enter manual from {self.sm.state}")
+        elif n == "auto":
+            self._manual_motor.clear()
+            if self.sm.fire(Event.auto) is None:
+                raise RuntimeError(f"cannot leave manual from {self.sm.state}")
+        elif n == "jog":
+            if self.sm.state != State.manual:
+                raise RuntimeError("jog only in manual mode")
+            motor = a.get("motor") or (self.profile.motors[0].name if self.profile.motors else None)
+            if motor is None:
+                raise RuntimeError("no motors")
+            if a.get("run", True):
+                self._manual_motor[motor] = (a.get("direction", "fwd"), float(a.get("speed_pct", 30)))
+            else:
+                self._manual_motor.pop(motor, None)
+        elif n == "set_do":
+            if self.sm.state != State.manual:
+                raise RuntimeError("manual output only in manual mode")
+            await self._write_do(a["name"], bool(a["value"]))
+        elif n == "release":
+            self.seq.release_manual()
+        elif n == "recipe":
+            name = a["name"]
+            if name not in self.profile.recipes:
+                raise RuntimeError(f"unknown recipe {name}")
+            self.profile.active_recipe = name
+        elif n == "carrier":
+            # upper level / barcode reader: id for the next item entering (or item already at exit)
+            cid = str(a["id"])
+            if a.get("at_exit") and self.seq.exit_carrier is not None:
+                self.seq.exit_carrier = cid
+            else:
+                self.seq.pending_carrier = cid
+            return {"carrier": cid}
+        elif n == "ack":
+            self.alarms.ack(a["code"])
+        elif n == "sim":
+            return self._sim_cmd(a)
+        else:
+            raise RuntimeError(f"unknown command {n}")
+        self.on_event("state", {"state": self.sm.state})
+        return {"state": self.sm.state}
+
+    def _sim_cmd(self, a: dict) -> Any:
+        sims = [d for d in self.drivers.values() if isinstance(d, SimDriver)]
+        if not sims:
+            raise RuntimeError("no sim driver in profile")
+        s = sims[0]
+        op = a.get("op")
+        if op == "inject":
+            item = s.inject_item(a.get("id"))
+            if a.get("id"):
+                self.seq.pending_carrier = a["id"]   # like a barcode read at entry
+            return item
+        if op == "force_di":
+            s.force_di(int(a["ch"]), a.get("value"))
+            return {"forced": s.forced_di}
+        if op == "fault":
+            s.set_fault(a.get("motor") or self.profile.motors[0].name, int(a.get("code", 1)))
+            return {"ok": True}
+        if op == "estop":
+            ch = next((x.di for x in self.profile.sensors_by_role(SensorRole.estop)), None)
+            if ch is None:
+                raise RuntimeError("no estop sensor")
+            # NC: pressed == LOW
+            s.force_di(ch, False if a.get("pressed", True) else None)
+            return {"ok": True}
+        if op == "snapshot":
+            return s.snapshot()
+        raise RuntimeError(f"unknown sim op {op}")
+
+    # ------------------------------------------------------------ loop
+    async def _run(self) -> None:
+        period = self.profile.control_period_ms / 1000
+        while not self._stop.is_set():
+            t0 = time.monotonic()
+            try:
+                # drain commands
+                while not self.queue.empty():
+                    cmd = self.queue.get_nowait()
+                    try:
+                        res = await self._handle(cmd)
+                        if cmd.fut and not cmd.fut.done():
+                            cmd.fut.set_result(res)
+                    except Exception as e:  # noqa: BLE001
+                        if cmd.fut and not cmd.fut.done():
+                            cmd.fut.set_exception(e)
+                await self._cycle()
+                self.hal_errors = 0
+            except HalError as e:
+                self.hal_errors += 1
+                if self.hal_errors >= 5:
+                    self._fault("HAL_IO", f"I/O bus error: {e}")
+            except Exception as e:
+                log.exception("control loop error")
+                self._fault("LOOP", f"internal error: {e}")
+            self.last_loop_ts = time.monotonic()
+            self.loop_ms = (self.last_loop_ts - t0) * 1000
+            await asyncio.sleep(max(0.0, period - (self.last_loop_ts - t0)))
+
+    async def _cycle(self) -> None:
+        await self._read_sensors()
+        await self._read_motors()
+
+        # --- safety first
+        if self._estop_active():
+            if self.sm.state != State.estop:
+                self.sm.fire(Event.estop)
+                self.alarms.raise_("ESTOP", "Emergency stop pressed", "critical")
+                self.on_event("state", {"state": self.sm.state})
+        for s in self.profile.sensors_by_role(SensorRole.overload):
+            if self.sensors.get(s.name):
+                self._fault("OVERLOAD", f"overload input {s.name}")
+        for name, st in self.motors.items():
+            if st.fault:
+                self._fault(f"MOTOR_{name}", f"motor {name} fault code {st.fault_code}")
+
+        st = self.sm.state
+        if st == State.running:
+            entry = self._role_value(SensorRole.entry)
+            exit_ = self._role_value(SensorRole.exit)
+            running = any(self._motor_cmd.get(m.name, (False,))[0] for m in self.profile.motors)
+            out = self.seq.step(entry, exit_, running)
+            if out.jam:
+                self.sm.fire(Event.jam)
+                self.alarms.raise_("JAM", f"Jam detected ({out.jam})", "error", reason=out.jam)
+                self.on_event("state", {"state": self.sm.state})
+                await self._all_motors_stop()
+            else:
+                for m in self.profile.motors:
+                    await self._motor(m.name, out.motor_run, out.direction, out.speed_pct)
+                for a in self.profile.actuators:
+                    if a.kind == "stopper":
+                        await self._write_do(a.name, out.stopper)
+        elif st == State.manual:
+            for m in self.profile.motors:
+                if m.name in self._manual_motor:
+                    d, pct = self._manual_motor[m.name]
+                    await self._motor(m.name, True, d, pct)
+                else:
+                    await self._motor(m.name, False, "fwd", 0)
+        else:
+            await self._all_motors_stop()
+            if st in (State.estop, State.fault):
+                for a in self.profile.actuators:
+                    await self._write_do(a.name, False)
+        # neighbour handshake runs after the sequencer so it sees this cycle's holding/carrier state
+        if self.link:
+            await self.link.step()
+
+    # ------------------------------------------------------------ helpers
+    async def _read_sensors(self) -> None:
+        by_drv: dict[str, list] = {}
+        for s in self.profile.sensors:
+            by_drv.setdefault(s.driver, []).append(s)
+        now = time.monotonic()
+        for dname, sensors in by_drv.items():
+            drv = self.drivers[dname]
+            if not drv.connected:
+                continue
+            raw = await drv.read_di_many([s.di for s in sensors])
+            for s in sensors:
+                v = raw[s.di]
+                if s.nc:
+                    v = not v
+                # debounce
+                prev, since = self._debounce.get(s.name, (v, now))
+                if v != prev:
+                    if (now - since) * 1000 >= s.debounce_ms or s.name not in self.sensors:
+                        self._debounce[s.name] = (v, now)
+                        self.sensors[s.name] = v
+                    # else keep old value until stable
+                else:
+                    self._debounce[s.name] = (v, since)
+                    self.sensors.setdefault(s.name, v)
+
+    async def _read_motors(self) -> None:
+        for m in self.profile.motors:
+            drv = self.drivers[m.driver]
+            if drv.connected:
+                self.motors[m.name] = await drv.motor_status(m)
+
+    def _role_value(self, role: SensorRole) -> bool | None:
+        ss = self.profile.sensors_by_role(role)
+        if not ss:
+            return None
+        return any(self.sensors.get(s.name, False) for s in ss)
+
+    def _estop_active(self) -> bool:
+        # estop sensors are NC -> after nc inversion, True == pressed/open circuit
+        return bool(self._role_value(SensorRole.estop))
+
+    async def _motor(self, name: str, run: bool, direction: str, pct: float) -> None:
+        m = next(x for x in self.profile.motors if x.name == name)
+        drv = self.drivers[m.driver]
+        if not drv.connected:
+            return
+        key = (run, direction, round(pct, 1))
+        if self._motor_cmd.get(name) == key:
+            return
+        if run and pct > 0:
+            await drv.motor_run(m, direction, pct)
+        else:
+            await drv.motor_stop(m)
+        self._motor_cmd[name] = key
+
+    async def _all_motors_stop(self) -> None:
+        for m in self.profile.motors:
+            await self._motor(m.name, False, "fwd", 0)
+
+    async def _write_do(self, name: str, value: bool) -> None:
+        a = next(x for x in self.profile.actuators if x.name == name)
+        drv = self.drivers[a.driver]
+        if not drv.connected:
+            return
+        if self.outputs.get(name) == value:
+            return
+        await drv.write_do(a.do, value)
+        self.outputs[name] = value
+
+    async def _all_off(self) -> None:
+        for d in self.drivers.values():
+            try:
+                await d.all_off()
+            except Exception:  # noqa: BLE001
+                pass
+        self._motor_cmd.clear()
+        self.outputs.clear()
+
+    def _fault(self, code: str, msg: str) -> None:  # noqa: D401
+        if code not in self.alarms.active:
+            self.alarms.raise_(code, msg, "error")
+        if self.sm.fire(Event.fault):
+            self.on_event("state", {"state": self.sm.state})
+
+    # ------------------------------------------------------------ snapshot
+    def snapshot(self) -> dict:
+        p = self.profile
+        return {
+            "module": p.module.model_dump(),
+            "state": self.sm.state,
+            "recipe": p.active_recipe,
+            "recipe_cfg": p.recipe.model_dump(),
+            "sensors": [{"name": s.name, "role": s.role, "value": self.sensors.get(s.name)}
+                        for s in p.sensors],
+            "outputs": [{"name": a.name, "kind": a.kind, "value": self.outputs.get(a.name, False)}
+                        for a in p.actuators],
+            "motors": [{"name": m.name, **self.motors.get(m.name, MotorStatus()).__dict__}
+                       for m in p.motors],
+            "alarms": self.alarms.snapshot(),
+            "counts": self.seq.counts,
+            "items_in_transit": len(self.seq._in_transit),
+            "loop_ms": round(self.loop_ms, 2),
+            "loop_age_ms": round((time.monotonic() - self.last_loop_ts) * 1000, 1),
+            "uptime_s": int(time.time() - self.started_at),
+            "drivers": {n: d.connected for n, d in self.drivers.items()},
+            "link": self.link.snapshot() if self.link else None,
+            "carriers": list(self.seq.carriers),
+            "exit_carrier": self.seq.exit_carrier,
+            "sim": next((d.snapshot() for d in self.drivers.values() if isinstance(d, SimDriver)), None),
+            "ts": time.time(),
+        }
+
+
+def default_bus_factory(profile: Profile) -> MqttBus | None:
+    """MQTT bus from profile (or LINKCNV_MQTT_HOST env). LINKCNV_MQTT_INMEMORY=1 for multi-sim demos."""
+    import os
+    if os.environ.get("LINKCNV_MQTT_INMEMORY"):
+        return InMemoryBus("default")
+    m = profile.mqtt
+    host = os.environ.get("LINKCNV_MQTT_HOST") or (m.host if m.enabled else None)
+    if not host:
+        return None
+    base = f"{m.base_topic}/{profile.module.id}"
+    return PahoBus(host, int(os.environ.get("LINKCNV_MQTT_PORT", m.port)), client_id=f"linkcnv-{profile.module.id}",
+                   username=m.username, password=m.password,
+                   will=(f"{m.base_topic}/discovery/{profile.module.id}", {"id": profile.module.id, "online": False}))

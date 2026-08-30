@@ -1,0 +1,53 @@
+name: ci
+on: { push: { branches: [main] }, pull_request: {}, release: { types: [published] } }
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -e "core[dev]"
+      - run: ruff check core
+      - run: pytest core -q
+      - uses: pnpm/action-setup@v4
+        with: { version: 10 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm, cache-dependency-path: ui/pnpm-lock.yaml }
+      - run: cd ui && pnpm install --frozen-lockfile && pnpm build
+  image:
+    needs: test
+    if: github.event_name == 'release' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions: { contents: read, packages: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with: { registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}" }
+      - uses: docker/metadata-action@v5
+        id: meta
+        with: { images: "ghcr.io/${{ github.repository }}", tags: "type=semver,pattern={{version}}\ntype=raw,value=latest,enable={{is_default_branch}}\ntype=sha" }
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/Dockerfile
+          platforms: linux/arm64,linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+      - name: Publish signed OTA manifest (release only)
+        if: github.event_name == 'release'
+        env: { OTA_PRIV_KEY: "${{ secrets.OTA_PRIV_KEY }}" }
+        run: |
+          pip install pynacl
+          VER="${GITHUB_REF_NAME#v}"
+          mkdir -p out && cat > out/manifest.json <<M
+          {"channel":"stable","version":"$VER","tag":"$VER","image":"ghcr.io/${{ github.repository }}","notes":$(jq -Rs . <<< "${{ github.event.release.body }}")}
+          M
+          echo "$OTA_PRIV_KEY" > ota_priv.key
+          python updater/sign_manifest.py sign out/manifest.json ota_priv.key
+          echo "manifest + .sig in out/ — upload to your update server (e.g. GitHub Pages / S3)"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'release'
+        with: { name: ota-manifest, path: out/ }

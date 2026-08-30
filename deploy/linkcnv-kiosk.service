@@ -1,0 +1,14 @@
+# Optional: touch panel kiosk (requires Raspberry Pi OS with desktop, or cage+chromium on Lite)
+[Unit]
+Description=LinkCnv kiosk browser
+After=graphical.target linkcnv.service
+
+[Service]
+User=pi
+Environment=DISPLAY=:0
+ExecStartPre=/bin/sh -c 'until curl -fs http://127.0.0.1:8080/api/health; do sleep 2; done'
+ExecStart=/usr/bin/chromium-browser --kiosk --noerrdialogs --disable-infobars --check-for-update-interval=31536000 http://127.0.0.1:8080/
+Restart=always
+
+[Install]
+WantedBy=graphical.target
