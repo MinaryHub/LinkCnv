@@ -1,0 +1,18 @@
+# Robot pick cell: items accumulate at exit, robot/request is published, PLC can drive via Modbus TCP :5020.
+version: 1
+module: { id: CNV-R1, name: Robot Pick Cell (sim), type: belt, length_mm: 1000 }
+drivers:
+  - { name: sim, kind: sim, params: { mm_per_s: 500 } }
+motors: [ { name: main, driver: sim, addr: 1, max_hz: 60 } ]
+actuators: [ { name: stopper, driver: sim, do: 5, kind: stopper } ]
+sensors:
+  - { name: in_pe,  driver: sim, di: 17, role: entry }
+  - { name: out_pe, driver: sim, di: 27, role: exit }
+  - { name: estop,  driver: sim, di: 22, role: estop, nc: true }
+mqtt: { enabled: true, host: 127.0.0.1 }
+northbound:
+  modbus_server: { enabled: true, port: 5020, unit: 1 }
+  robot: { enabled: true, pick_timeout_ms: 30000 }
+recipes:
+  default: { speed_pct: 60, direction: fwd, jam_timeout_ms: 8000, stop_at_exit: true }
+active_recipe: default

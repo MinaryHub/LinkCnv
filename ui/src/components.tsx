@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useT } from './i18n'
 
 export const stateColor: Record<string, string> = {
   init: 'bg-zinc-600', idle: 'bg-sky-600', running: 'bg-emerald-600', jam: 'bg-amber-500 text-black',
@@ -9,9 +10,10 @@ export const stateLabel: Record<string, string> = {
 }
 
 export function StateBadge({ state, big }: { state: string; big?: boolean }) {
+  const t = useT()
   return (
     <span className={`rounded-lg font-bold text-white ${stateColor[state] ?? 'bg-zinc-600'} ${big ? 'px-5 py-3 text-2xl' : 'px-3 py-1 text-sm'}`}>
-      {stateLabel[state] ?? state}
+      {t(stateLabel[state] ?? state)}
     </span>
   )
 }

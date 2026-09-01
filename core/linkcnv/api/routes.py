@@ -2,11 +2,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from .. import __version__
 from ..config import Profile, list_profiles, load_profile, profiles_dir, save_profile
+from .auth import login as auth_login
+from .auth import request_role, require
 from .deps import ctx
 
 router = APIRouter(prefix="/api")
@@ -39,7 +41,7 @@ class JogReq(BaseModel):
 
 
 @router.post("/control/{action}")
-async def control(action: str) -> dict:
+async def control(action: str, _role: str = require("operator")) -> dict:
     if action not in ("start", "stop", "reset", "manual", "auto", "release"):
         raise HTTPException(404, "unknown action")
     try:
@@ -51,7 +53,7 @@ async def control(action: str) -> dict:
 
 
 @router.post("/control/jog")
-async def jog(req: JogReq) -> dict:
+async def jog(req: JogReq, _role: str = require("operator")) -> dict:
     try:
         return await ctx().controller.send("jog", **req.model_dump())
     except Exception as e:  # noqa: BLE001
@@ -63,7 +65,7 @@ class RecipeReq(BaseModel):
 
 
 @router.post("/control/recipe")
-async def set_recipe(req: RecipeReq) -> dict:
+async def set_recipe(req: RecipeReq, _role: str = require("operator")) -> dict:
     try:
         res = await ctx().controller.send("recipe", name=req.name)
         save_profile(ctx().controller.profile)
@@ -78,7 +80,7 @@ class CarrierReq(BaseModel):
 
 
 @router.post("/control/carrier")
-async def set_carrier(req: CarrierReq) -> dict:
+async def set_carrier(req: CarrierReq, _role: str = require("operator")) -> dict:
     """Assign a carrier/item id (e.g. from a barcode reader or WMS) to the next entering item."""
     try:
         return await ctx().controller.send("carrier", **req.model_dump())
@@ -92,7 +94,7 @@ class DoReq(BaseModel):
 
 
 @router.post("/io/do/{name}")
-async def set_do(name: str, req: DoReq) -> dict:
+async def set_do(name: str, req: DoReq, _role: str = require("operator")) -> dict:
     try:
         return await ctx().controller.send("set_do", name=name, value=req.value)
     except Exception as e:  # noqa: BLE001
@@ -122,7 +124,7 @@ async def get_profile() -> dict:
 
 
 @router.put("/config/profile")
-async def put_profile(profile: Profile) -> dict:
+async def put_profile(profile: Profile, _role: str = require("admin")) -> dict:
     c = ctx().controller
     save_profile(profile)
     await c.reload(profile)
@@ -173,6 +175,117 @@ async def sim(req: SimReq) -> Any:
         raise _err(e)
 
 
+# ---------------------------------------------------------------- auth
+class LoginReq(BaseModel):
+    pin: str
+
+
+@router.post("/auth/login")
+async def do_login(req: LoginReq) -> dict:
+    cfg = ctx().controller.profile.auth
+    token = auth_login(req.pin, cfg)
+    from .auth import parse_token
+    return {"token": token, "role": parse_token(token)}
+
+
+@router.get("/auth/me")
+async def me(request: Request) -> dict:
+    return {"role": request_role(request), "enabled": ctx().controller.profile.auth.enabled}
+
+
+# ---------------------------------------------------------------- diagnostics
+@router.get("/metrics/{motor}")
+async def metrics(motor: str, minutes: int = 30, source: str = "ram") -> dict:
+    c = ctx().controller
+    if source == "db":
+        rows = await ctx().store.metrics(motor, hours=minutes / 60)
+        data = [[r[0], r[1], r[2], r[3]] for r in rows]
+    else:
+        data = c.diag.trend(motor, minutes) if c.diag else []
+    return {"motor": motor, "minutes": minutes,
+            "columns": ["ts", "current_a", "hz", "running"], "data": data,
+            "diag": (c.diag.snapshot().get(motor) if c.diag else None)}
+
+
+# ---------------------------------------------------------------- robot
+def _robot():
+    r = ctx().controller.robot
+    if r is None:
+        raise HTTPException(404, "robot gateway disabled (profile northbound.robot.enabled)")
+    return r
+
+
+@router.get("/robot/task")
+async def robot_task() -> dict:
+    return _robot().snapshot()
+
+
+@router.get("/robot/place_ready")
+async def robot_place_ready() -> dict:
+    return {"ready": _robot().place_ready()}
+
+
+class PlaceReq(BaseModel):
+    carrier: str | None = None
+
+
+@router.post("/robot/place")
+async def robot_place(req: PlaceReq) -> dict:
+    try:
+        return _robot().reserve_place(req.carrier)
+    except Exception as e:  # noqa: BLE001
+        raise _err(e)
+
+
+@router.post("/robot/done")
+async def robot_done(req: PlaceReq) -> dict:
+    return _robot().done(req.carrier)
+
+
+# ---------------------------------------------------------------- line / fleet
+def _line():
+    ln = ctx().controller.line
+    if ln is None:
+        raise HTTPException(404, "line view unavailable (MQTT not connected)")
+    return ln
+
+
+@router.get("/line")
+async def line() -> dict:
+    return _line().snapshot()
+
+
+class LineCmd(BaseModel):
+    targets: list[str] | None = None
+    name: str | None = None
+
+
+@router.post("/line/{action}")
+async def line_cmd(action: str, req: LineCmd, _role: str = require("operator")) -> dict:
+    if action not in ("start", "stop", "reset", "release"):
+        raise HTTPException(404, "unknown action")
+    res = _line().command(action, req.targets)
+    await ctx().store.add("command", {"action": f"line_{action}", "sent": res["sent"]})
+    return res
+
+
+@router.get("/line/ota/status")
+async def fleet_status() -> dict:
+    f = ctx().controller.fleet
+    return f.state if f else {"running": False, "log": [], "results": {}}
+
+
+@router.post("/line/ota/start")
+async def fleet_start(req: LineCmd, _role: str = require("admin")) -> dict:
+    f = ctx().controller.fleet
+    if f is None:
+        raise HTTPException(404, "fleet unavailable (MQTT not connected)")
+    try:
+        return await f.start(req.targets)
+    except Exception as e:  # noqa: BLE001
+        raise _err(e)
+
+
 # ---------------------------------------------------------------- ota
 @router.get("/ota/status")
 async def ota_status() -> dict:
@@ -185,7 +298,7 @@ async def ota_check() -> dict:
 
 
 @router.post("/ota/apply")
-async def ota_apply() -> dict:
+async def ota_apply(_role: str = require("admin")) -> dict:
     try:
         return await ctx().ota.apply()
     except Exception as e:  # noqa: BLE001
@@ -193,7 +306,7 @@ async def ota_apply() -> dict:
 
 
 @router.post("/ota/rollback")
-async def ota_rollback() -> dict:
+async def ota_rollback(_role: str = require("admin")) -> dict:
     try:
         return await ctx().ota.rollback()
     except Exception as e:  # noqa: BLE001

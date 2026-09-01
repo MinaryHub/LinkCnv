@@ -17,6 +17,12 @@ def make_driver(cfg: DriverCfg) -> Driver:
     if cfg.kind == DriverKind.modbus_tcp:
         from .modbus import ModbusTcpDriver
         return ModbusTcpDriver(cfg.name, cfg.params)
+    if cfg.kind == DriverKind.canopen:
+        from .canopen_drv import CanopenDriver
+        return CanopenDriver(cfg.name, cfg.params)
+    if cfg.kind == DriverKind.ethercat:
+        from .ethercat import EthercatDriver
+        return EthercatDriver(cfg.name, cfg.params)
     raise ValueError(f"unknown driver kind {cfg.kind}")
 
 

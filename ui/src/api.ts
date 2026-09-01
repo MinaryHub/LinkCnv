@@ -21,6 +21,10 @@ export type Snapshot = {
     stats: { handoffs_in: number; handoffs_out: number; handoff_timeouts: number }
     discovered: Record<string, { name?: string; type?: string; ip?: string; online?: boolean; upstream?: string | null; downstream?: string | null; seen: number }>
   } | null
+  diag: Record<string, { last_z: number; anomaly: boolean; samples: number; baselines: Record<string, { n: number; mean: number; std: number }>; last: { ts: number; current_a: number; hz: number; running: boolean } | null }>
+  auth_enabled: boolean
+  robot: { enabled: boolean; task: { op: string; carrier: string | null } | null; place_ready: boolean; stats: { picks: number; places: number; timeouts: number } } | null
+  modbus_server: { port: number; unit: number } | null
   carriers: string[]
   exit_carrier: string | null
   sim: { items: { id: string; pos_mm: number }[]; length_mm: number; released: number; forced_di: Record<string, boolean> } | null
@@ -29,12 +33,14 @@ export type Snapshot = {
 export type Alarm = { code: string; message: string; severity: string; ts: number; active: boolean; acked: boolean }
 export type Profile = Record<string, any>
 
+let _token: string | null = null
+export function setToken(t: string | null) { _token = t }
+
 async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
-  const r = await fetch(url, {
-    method,
-    headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  })
+  const headers: Record<string, string> = {}
+  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  if (_token) headers['Authorization'] = `Bearer ${_token}`
+  const r = await fetch(url, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined })
   if (!r.ok) {
     let msg = r.statusText
     try { const j = await r.json(); msg = typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail) } catch { /* ignore */ }
@@ -57,10 +63,35 @@ export const api = {
   templates: () => req<{ file: string; id?: string; name?: string; type?: string; error?: string }[]>('GET', '/api/config/profiles'),
   template: (file: string) => req<Profile>('GET', `/api/config/profiles/${file}`),
   sim: (b: Record<string, unknown>) => req('POST', '/api/sim', b),
+  login: (pin: string) => req<{ token: string; role: string }>('POST', '/api/auth/login', { pin }),
+  me: () => req<{ role: string; enabled: boolean }>('GET', '/api/auth/me'),
+  metrics: (motor: string, minutes = 30) => req<MetricsResp>('GET', `/api/metrics/${motor}?minutes=${minutes}`),
+  line: () => req<LineSnap>('GET', '/api/line'),
+  lineCmd: (action: string, targets?: string[]) => req('POST', `/api/line/${action}`, { targets }),
+  fleet: {
+    status: () => req<FleetState>('GET', '/api/line/ota/status'),
+    start: (targets?: string[]) => req('POST', '/api/line/ota/start', { targets }),
+  },
+  robotDone: (carrier?: string) => req('POST', '/api/robot/done', { carrier: carrier ?? null }),
   ota: {
     status: () => req<any>('GET', '/api/ota/status'),
     check: () => req<any>('POST', '/api/ota/check'),
     apply: () => req<any>('POST', '/api/ota/apply'),
     rollback: () => req<any>('POST', '/api/ota/rollback'),
   },
+}
+
+export type LineModule = {
+  id: string; name?: string; type?: string; ip?: string; port: number; online: boolean
+  upstream?: string | null; downstream?: string | null
+  state?: string; alarms: string[]; counts?: { in: number; out: number; jams: number }
+  ready?: boolean; busy?: boolean; stale: boolean
+}
+export type LineSnap = { modules: Record<string, LineModule>; chains: string[][]; self: string }
+export type FleetState = { running: boolean; current?: string | null; targets?: string[]; log: { ts: number; msg: string }[]; results: Record<string, string> }
+
+export type MetricsResp = {
+  motor: string; minutes: number; columns: string[]
+  data: [number, number, number, number][]   // ts, current_a, hz, running
+  diag: Snapshot['diag'][string] | null
 }

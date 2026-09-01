@@ -16,7 +16,9 @@ from ..config.schema import Profile, SensorRole
 from ..hal import Driver, HalError, MotorStatus, build_drivers
 from ..hal.sim import SimDriver
 from ..link import InMemoryBus, LinkManager, MqttBus, PahoBus
+from ..northbound import FleetOta, LineView, ModbusServer, RobotGateway
 from .alarms import AlarmManager
+from .diagnostics import Diagnostics
 from .sequencer import Sequencer
 from .state_machine import Event, State, StateMachine
 
@@ -36,6 +38,13 @@ class Controller:
         self.profile = profile
         self.bus_factory = bus_factory or default_bus_factory
         self.link: LinkManager | None = None
+        self.robot: RobotGateway | None = None
+        self.modbus_server: ModbusServer | None = None
+        self.line: LineView | None = None
+        self.fleet: FleetOta | None = None
+        self.opcua = None
+        self.diag: Diagnostics | None = None
+        self.store = None            # EventStore, set by main for metric persistence
         self.sm = StateMachine()
         self.alarms = AlarmManager()
         self.seq = Sequencer(profile)
@@ -77,6 +86,24 @@ class Controller:
             self.link = LinkManager(self.profile, self.drivers, bus, self)
             self.seq.downstream_ready = self.link.downstream_ready
             await self.link.start()
+            if bus is not None:
+                self.line = LineView(self.profile, bus)
+                self.fleet = FleetOta(self.line)
+        nb = self.profile.northbound
+        if nb.robot.enabled:
+            self.robot = RobotGateway(self)
+        if nb.modbus_server.enabled:
+            self.modbus_server = ModbusServer(self, nb.modbus_server.port, nb.modbus_server.unit)
+            await self.modbus_server.start()
+        if nb.opcua.enabled:
+            from ..northbound.opcua_server import OpcuaServer
+            self.opcua = OpcuaServer(self, nb.opcua.port)
+            try:
+                await self.opcua.start()
+            except Exception as e:  # noqa: BLE001
+                log.error("opcua start failed: %s", e)
+                self.alarms.raise_("OPCUA_SRV", f"opc ua server: {e}", "warning")
+        self.diag = Diagnostics(self.profile.diagnostics, self.alarms, self.store)
         if not self.alarms.has_blocking():
             self.sm.fire(Event.ready)
         else:
@@ -92,9 +119,18 @@ class Controller:
                 await asyncio.wait_for(self._task, timeout=2)
             except (TimeoutError, asyncio.CancelledError):
                 self._task.cancel()
+        if self.opcua:
+            await self.opcua.stop()
+            self.opcua = None
+        if self.modbus_server:
+            await self.modbus_server.stop()
+            self.modbus_server = None
         if self.link:
             await self.link.stop()
             self.link = None
+        self.robot = None
+        self.line = None
+        self.fleet = None
         await self._all_off()
         for d in self.drivers.values():
             try:
@@ -300,6 +336,10 @@ class Controller:
         # neighbour handshake runs after the sequencer so it sees this cycle's holding/carrier state
         if self.link:
             await self.link.step()
+        if self.robot:
+            await self.robot.step()
+        if self.diag and self.diag.due():
+            await self.diag.sample(self.motors, self.loop_ms)
 
     # ------------------------------------------------------------ helpers
     async def _read_sensors(self) -> None:
@@ -408,6 +448,12 @@ class Controller:
             "uptime_s": int(time.time() - self.started_at),
             "drivers": {n: d.connected for n, d in self.drivers.items()},
             "link": self.link.snapshot() if self.link else None,
+            "robot": self.robot.snapshot() if self.robot else None,
+            "modbus_server": {"port": self.modbus_server.port, "unit": self.modbus_server.unit}
+                             if self.modbus_server else None,
+            "opcua": {"port": self.opcua.port} if self.opcua else None,
+            "diag": self.diag.snapshot() if self.diag else {},
+            "auth_enabled": self.profile.auth.enabled,
             "carriers": list(self.seq.carriers),
             "exit_carrier": self.seq.exit_carrier,
             "sim": next((d.snapshot() for d in self.drivers.values() if isinstance(d, SimDriver)), None),

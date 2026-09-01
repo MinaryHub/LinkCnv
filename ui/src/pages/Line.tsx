@@ -1,0 +1,109 @@
+import { useEffect, useState } from 'react'
+import type { FleetState, LineModule, LineSnap } from '../api'
+import { api } from '../api'
+import { Dot, ErrorBar, StateBadge, useAction } from '../components'
+import { useT } from '../i18n'
+
+export default function Line() {
+  const t = useT()
+  const [line, setLine] = useState<LineSnap | null>(null)
+  const [fleet, setFleet] = useState<FleetState | null>(null)
+  const [unavailable, setUnavailable] = useState(false)
+  const { busy, err, run } = useAction()
+
+  useEffect(() => {
+    const load = () => {
+      api.line().then((l) => { setLine(l); setUnavailable(false) }).catch(() => setUnavailable(true))
+      api.fleet.status().then(setFleet).catch(() => {})
+    }
+    load()
+    const t = setInterval(load, 2000)
+    return () => clearInterval(t)
+  }, [])
+
+  if (unavailable) return (
+    <div className="mx-auto max-w-2xl card text-sm text-zinc-400">
+      {t('라인 뷰를 사용할 수 없습니다. 프로파일에서 MQTT를 활성화하고 모든 모듈이 같은 브로커에 연결되어야 합니다.')}
+    </div>
+  )
+  if (!line) return null
+  const mods = line.modules
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-4">
+      <section className="card flex flex-wrap items-center gap-3">
+        <div>
+          <div className="label">{t('라인 전체 제어')}</div>
+          <div className="text-sm text-zinc-400">{Object.keys(mods).length}{t('개 모듈')} · {t('이 모듈:')} {line.self}</div>
+        </div>
+        <div className="ml-auto flex gap-2">
+          <button className="btn btn-primary" disabled={busy} onClick={() => run(() => api.lineCmd('start'))}>{t('▶ 전체 운전')}</button>
+          <button className="btn btn-ghost" disabled={busy} onClick={() => run(() => api.lineCmd('stop'))}>{t('■ 전체 정지')}</button>
+          <button className="btn btn-warn" disabled={busy} onClick={() => run(() => api.lineCmd('reset'))}>{t('↺ 전체 리셋')}</button>
+        </div>
+        <div className="w-full"><ErrorBar err={err} /></div>
+      </section>
+
+      {line.chains.map((chain, ci) => (
+        <section key={ci} className="card">
+          <span className="label">{t('라인')} {ci + 1}</span>
+          <div className="mt-3 flex items-stretch gap-2 overflow-x-auto pb-2">
+            {chain.map((mid, i) => (
+              <ModuleCard key={mid} m={mods[mid]} self={mid === line.self} last={i === chain.length - 1} onCmd={(a) => run(() => api.lineCmd(a, [mid]))} />
+            ))}
+          </div>
+        </section>
+      ))}
+
+      <section className="card">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="label">{t('플릿 OTA (순차 롤아웃)')}</span>
+          {fleet?.running && <span className="text-sm text-emerald-300 animate-pulse">{t('진행 중:')} {fleet.current}</span>}
+          <button className="btn btn-primary ml-auto !py-2 !text-sm" disabled={busy || fleet?.running}
+            onClick={() => run(async () => { await api.fleet.start(); setFleet(await api.fleet.status()) })}>{t('전체 업데이트 시작')}</button>
+        </div>
+        {fleet && Object.keys(fleet.results).length > 0 && (
+          <div className="mt-2 flex flex-wrap gap-2 text-xs">
+            {Object.entries(fleet.results).map(([mid, r]) => (
+              <span key={mid} className={`rounded px-2 py-0.5 ${r === 'updated' ? 'bg-emerald-700' : r === 'failed' || r === 'error' ? 'bg-red-700' : 'bg-zinc-700'}`}>{mid}: {r}</span>
+            ))}
+          </div>
+        )}
+        {fleet && fleet.log.length > 0 && (
+          <div className="mt-2 max-h-40 overflow-auto rounded-lg bg-zinc-950 p-2 font-mono text-xs text-zinc-400">
+            {fleet.log.slice().reverse().map((l, i) => <div key={i}>{new Date(l.ts * 1000).toLocaleTimeString('ko-KR', { hour12: false })} {l.msg}</div>)}
+          </div>
+        )}
+        <p className="mt-3 text-xs text-zinc-500">{t('상류→하류 순서로 한 모듈씩 업데이트하고, 새 버전 헬스체크 성공 후 다음으로 넘어갑니다. 실패한 모듈은 자체 롤백되고 롤아웃이 중단됩니다.')}</p>
+      </section>
+    </div>
+  )
+}
+
+function ModuleCard({ m, self, last, onCmd }: { m?: LineModule; self: boolean; last: boolean; onCmd: (a: string) => void }) {
+  if (!m) return null
+  const dead = !m.online || m.stale
+  return (
+    <>
+      <div className={`min-w-52 rounded-xl border p-3 ${self ? 'border-emerald-600' : 'border-zinc-800'} ${dead ? 'opacity-50' : ''} bg-zinc-800/40`}>
+        <div className="flex items-center justify-between gap-2">
+          <a href={m.ip ? `http://${m.ip}:${m.port}/` : undefined} target="_blank" rel="noreferrer" className="truncate font-semibold hover:underline">{m.id}</a>
+          {m.state ? <StateBadge state={m.state} /> : <span className="text-xs text-zinc-500">{dead ? 'offline' : '…'}</span>}
+        </div>
+        <div className="mt-0.5 truncate text-xs text-zinc-500">{m.name} · {m.type}</div>
+        <div className="mt-2 flex items-center gap-3 text-xs">
+          <span className="flex items-center gap-1"><Dot on={m.ready} /> READY</span>
+          <span className="flex items-center gap-1"><Dot on={m.busy} color="amber" /> BUSY</span>
+          {m.counts && <span className="ml-auto tabular-nums text-zinc-400">{m.counts.in}→{m.counts.out}</span>}
+        </div>
+        {m.alarms.length > 0 && <div className="mt-1 truncate text-xs text-red-400">{m.alarms.join(', ')}</div>}
+        <div className="mt-2 flex gap-1">
+          <button className="btn btn-ghost !px-2 !py-1 !text-xs" onClick={() => onCmd('start')}>▶</button>
+          <button className="btn btn-ghost !px-2 !py-1 !text-xs" onClick={() => onCmd('stop')}>■</button>
+          <button className="btn btn-ghost !px-2 !py-1 !text-xs" onClick={() => onCmd('reset')}>↺</button>
+        </div>
+      </div>
+      {!last && <div className="flex items-center text-xl text-zinc-600">→</div>}
+    </>
+  )
+}

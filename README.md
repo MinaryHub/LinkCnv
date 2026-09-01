@@ -11,7 +11,7 @@ UI(React) ── HTTP/WS ── linkcnv-core(FastAPI, 제어루프) ── HAL �
                        OTA updater(호스트 systemd) ── 서명된 매니페스트 · 자동 롤백
 ```
 
-## 기능 (Phase 1 + Phase 2 — 현재)
+## 기능 (Phase 1 ~ 4 — 현재)
 - 상태기계: `init → idle → running → jam/fault → idle`, `manual`, 최우선 `estop`
 - 시퀀서: 입구/출구 센서 기반 이송, 잼 감지(이송 타임아웃·출구 막힘), 축적(출구 정지·스토퍼), 방출 지연, 무부하 정지
 - HAL 플러그인: `sim`(시뮬레이션), `gpio`(Pi GPIO HAT), `modbus_rtu`(RS485 인버터/BLDC), `modbus_tcp`(리모트 I/O)
@@ -19,6 +19,8 @@ UI(React) ── HTTP/WS ── linkcnv-core(FastAPI, 제어루프) ── HAL �
 - 안전: E-Stop(NC) 최우선 정지, 오버로드 입력, 모터 폴트, I/O 버스 오류 → Fault, 워치독
 - REST + WebSocket API, SQLite 이벤트 로그
 - **앞/뒤 컨베이어 연계(Phase 2)**: Ready/Busy 핸드셰이크를 하드와이어 I/O·MQTT·둘 다로 지원, 하류 미준비 시 출구 홀드, 상류 BUSY 시 자동 운전, 캐리어(이송물) ID 전달, 인계 타임아웃 경고, MQTT `discovery` 로 이웃 자동 탐색, `cmd`/`status`/`alarm` 토픽
+- **상위/로봇 연계(Phase 3)**: Modbus TCP 서버(PLC용 코일/레지스터 맵, 기본 :5020), 로봇 픽/플레이스 게이트웨이(`robot/request`·`done`·`place`, REST 동등 API), 라인 뷰(브로커의 모든 모듈을 체인으로 정렬)와 라인 일괄 운전/정지/리셋, 순차 플릿 OTA
+- **확장(Phase 4)**: CANopen(CiA 402/401)·EtherCAT(CoE, pysoem) 드라이버, OPC UA 서버(asyncua, 변수+Start/Stop/Reset 메서드), 역할 기반 접근제어(PIN → viewer/operator/admin, 기본 비활성), UI 다국어(한국어/English), 진단·예지(모터 전류/속도 트렌드, 베이스라인 z-score 이상 감지 → `PREDICTIVE_*` 경고)
 - OTA: Docker 이미지 태그 전환, ed25519 서명 매니페스트, 헬스체크 실패 시 자동 롤백, 전원 차단 복구
 
 ## 빠른 시작 (개발 PC, 시뮬레이션)
@@ -72,7 +74,7 @@ OTA 사용 시 `/etc/linkcnv/ota_pub.key`(공개키)와 `/etc/linkcnv/updater.en
 
 ## 로드맵
 - ~~Phase 2 앞/뒤 연계~~ 완료 (mDNS는 install.sh 의 avahi 호스트명 `linkcnv-<serial>.local` 로 대체)
-- **Phase 3** 상위/로봇 연계: MQTT 표준 토픽, Modbus TCP 서버(PLC 맵), 로봇 픽/플레이스 핸드셰이크, 라인 구성 툴, 플릿 OTA
-- **Phase 4** EtherCAT/CANopen, OPC UA, 권한, 다국어, 예지 진단
+- ~~Phase 3 상위/로봇 연계 + 라인 구성 + 플릿 OTA~~ 완료
+- ~~Phase 4~~ 완료 (EtherCAT/CANopen은 하드웨어 검증 필요)
 
 문서: [아키텍처](docs/architecture.md) · [API/프로토콜](docs/protocol.md) · [하드웨어 배선](docs/hardware.md) · [OTA](docs/ota.md)

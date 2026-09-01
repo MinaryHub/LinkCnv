@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Profile, Snapshot } from '../api'
 import { api } from '../api'
 import { ErrorBar, useAction } from '../components'
+import { useT } from '../i18n'
 
 const DRIVER_KINDS = ['sim', 'gpio', 'modbus_rtu', 'modbus_tcp']
 const ROLES = ['entry', 'exit', 'mid', 'estop', 'overload', 'home', 'generic']
@@ -9,6 +10,7 @@ const ACT_KINDS = ['stopper', 'lift', 'diverter', 'lamp', 'generic']
 const TYPES = ['belt', 'roller', 'chain', 'tilt', 'diverter', 'lift', 'custom']
 
 export default function ProfilePage({ snap }: { snap: Snapshot }) {
+  const t = useT()
   const [p, setP] = useState<Profile | null>(null)
   const [templates, setTemplates] = useState<{ file: string; name?: string; type?: string }[]>([])
   const [raw, setRaw] = useState(false)
@@ -32,18 +34,18 @@ export default function ProfilePage({ snap }: { snap: Snapshot }) {
     <div className="mx-auto max-w-5xl space-y-4">
       <div className="card flex flex-wrap items-center gap-3">
         <div>
-          <div className="label">프로파일 편집</div>
-          <div className="text-sm text-zinc-400">컨베이어 구조·I/O·레시피를 설정합니다. 저장하면 컨트롤러가 재시작됩니다.</div>
+          <div className="label">{t('프로파일 편집')}</div>
+          <div className="text-sm text-zinc-400">{t('컨베이어 구조·I/O·레시피를 설정합니다. 저장하면 컨트롤러가 재시작됩니다.')}</div>
         </div>
         <div className="ml-auto flex items-center gap-2">
           <select className="input !w-auto" defaultValue="" onChange={(e) => e.target.value && api.template(e.target.value).then((t) => { setP(t); e.target.value = '' })}>
-            <option value="">템플릿 불러오기…</option>
+            <option value="">{t('템플릿 불러오기…')}</option>
             {templates.map((t) => <option key={t.file} value={t.file}>{t.name ?? t.file} ({t.type})</option>)}
           </select>
-          <button className={`btn btn-ghost ${raw ? '!bg-zinc-700' : ''}`} onClick={() => setRaw(!raw)}>{raw ? '폼 보기' : 'JSON'}</button>
-          <button className="btn btn-primary" disabled={busy || locked} onClick={save}>{saved ? '저장됨 ✓' : '저장 & 적용'}</button>
+          <button className={`btn btn-ghost ${raw ? '!bg-zinc-700' : ''}`} onClick={() => setRaw(!raw)}>{raw ? t('폼 보기') : 'JSON'}</button>
+          <button className="btn btn-primary" disabled={busy || locked} onClick={save}>{t(saved ? '저장됨 ✓' : '저장 & 적용')}</button>
         </div>
-        {locked && <div className="w-full text-sm text-amber-400">운전/수동 중에는 저장할 수 없습니다. 먼저 정지하세요.</div>}
+        {locked && <div className="w-full text-sm text-amber-400">{t('운전/수동 중에는 저장할 수 없습니다. 먼저 정지하세요.')}</div>}
         <div className="w-full"><ErrorBar err={err} /></div>
       </div>
 
@@ -94,7 +96,7 @@ export default function ProfilePage({ snap }: { snap: Snapshot }) {
                 <F label="드라이버"><DrvSel v={s.driver} names={driverNames} onChange={(v) => up((d) => (d.sensors[i].driver = v))} /></F>
                 <F label="DI 채널"><input className="input" type="number" value={s.di} onChange={(e) => up((d) => (d.sensors[i].di = +e.target.value))} /></F>
                 <F label="역할"><select className="input" value={s.role} onChange={(e) => up((d) => (d.sensors[i].role = e.target.value))}>{ROLES.map((r) => <option key={r}>{r}</option>)}</select></F>
-                <F label="NC 접점"><label className="flex h-9 items-center gap-2 text-sm"><input type="checkbox" checked={s.nc} onChange={(e) => up((d) => (d.sensors[i].nc = e.target.checked))} /> 활성=LOW</label></F>
+                <F label="NC 접점"><label className="flex h-9 items-center gap-2 text-sm"><input type="checkbox" checked={s.nc} onChange={(e) => up((d) => (d.sensors[i].nc = e.target.checked))} /> {t('활성=LOW')}</label></F>
                 <F label="디바운스(ms)"><input className="input" type="number" value={s.debounce_ms} onChange={(e) => up((d) => (d.sensors[i].debounce_ms = +e.target.value))} /></F>
               </Row>
             ))}
@@ -132,21 +134,31 @@ export default function ProfilePage({ snap }: { snap: Snapshot }) {
               )
             })}
             <Row>
-              <F label="상류 BUSY 시 자동 운전"><label className="flex h-9 items-center gap-2 text-sm"><input type="checkbox" checked={p.handshake.auto_start} onChange={(e) => up((d) => (d.handshake.auto_start = e.target.checked))} /> 사용</label></F>
+              <F label="상류 BUSY 시 자동 운전"><label className="flex h-9 items-center gap-2 text-sm"><input type="checkbox" checked={p.handshake.auto_start} onChange={(e) => up((d) => (d.handshake.auto_start = e.target.checked))} /> {t('사용')}</label></F>
               <F label="BUSY 유지(ms)"><input className="input" type="number" value={p.handshake.hold_ms} onChange={(e) => up((d) => (d.handshake.hold_ms = +e.target.value))} /></F>
               <F label="인계 타임아웃(ms)"><input className="input" type="number" value={p.handshake.handoff_timeout_ms} onChange={(e) => up((d) => (d.handshake.handoff_timeout_ms = +e.target.value))} /></F>
-              <F label="READY 조건: 입구 비어있음"><label className="flex h-9 items-center gap-2 text-sm"><input type="checkbox" checked={p.handshake.ready_requires_entry_clear} onChange={(e) => up((d) => (d.handshake.ready_requires_entry_clear = e.target.checked))} /> 필수</label></F>
+              <F label="READY 조건: 입구 비어있음"><label className="flex h-9 items-center gap-2 text-sm"><input type="checkbox" checked={p.handshake.ready_requires_entry_clear} onChange={(e) => up((d) => (d.handshake.ready_requires_entry_clear = e.target.checked))} /> {t('필수')}</label></F>
             </Row>
           </Section>
 
           <Section title="MQTT (상위 연계 · 이웃 탐색)">
             <Row>
-              <F label="사용"><label className="flex h-9 items-center gap-2 text-sm"><input type="checkbox" checked={p.mqtt.enabled} onChange={(e) => up((d) => (d.mqtt.enabled = e.target.checked))} /> 활성</label></F>
+              <F label="사용"><label className="flex h-9 items-center gap-2 text-sm"><input type="checkbox" checked={p.mqtt.enabled} onChange={(e) => up((d) => (d.mqtt.enabled = e.target.checked))} /> {t('활성')}</label></F>
               <F label="브로커 호스트"><input className="input" value={p.mqtt.host} onChange={(e) => up((d) => (d.mqtt.host = e.target.value))} /></F>
               <F label="포트"><input className="input" type="number" value={p.mqtt.port} onChange={(e) => up((d) => (d.mqtt.port = +e.target.value))} /></F>
               <F label="토픽 접두어"><input className="input" value={p.mqtt.base_topic} onChange={(e) => up((d) => (d.mqtt.base_topic = e.target.value))} /></F>
               <F label="사용자"><input className="input" value={p.mqtt.username ?? ''} onChange={(e) => up((d) => (d.mqtt.username = e.target.value || null))} /></F>
               <F label="비밀번호"><input className="input" type="password" value={p.mqtt.password ?? ''} onChange={(e) => up((d) => (d.mqtt.password = e.target.value || null))} /></F>
+            </Row>
+          </Section>
+
+          <Section title="상위 연계 (PLC · 로봇)">
+            <Row>
+              <F label="Modbus TCP 서버"><label className="flex h-9 items-center gap-2 text-sm"><input type="checkbox" checked={p.northbound.modbus_server.enabled} onChange={(e) => up((d) => (d.northbound.modbus_server.enabled = e.target.checked))} /> {t('활성')}</label></F>
+              <F label="포트"><input className="input" type="number" value={p.northbound.modbus_server.port} onChange={(e) => up((d) => (d.northbound.modbus_server.port = +e.target.value))} /></F>
+              <F label="Unit ID"><input className="input" type="number" value={p.northbound.modbus_server.unit} onChange={(e) => up((d) => (d.northbound.modbus_server.unit = +e.target.value))} /></F>
+              <F label="로봇 게이트웨이"><label className="flex h-9 items-center gap-2 text-sm"><input type="checkbox" checked={p.northbound.robot.enabled} onChange={(e) => up((d) => (d.northbound.robot.enabled = e.target.checked))} /> {t('활성')}</label></F>
+              <F label="픽 타임아웃(ms)"><input className="input" type="number" value={p.northbound.robot.pick_timeout_ms} onChange={(e) => up((d) => (d.northbound.robot.pick_timeout_ms = +e.target.value))} /></F>
             </Row>
           </Section>
 
@@ -158,9 +170,9 @@ export default function ProfilePage({ snap }: { snap: Snapshot }) {
                 <F label="방향"><select className="input" value={r.direction} onChange={(e) => up((d) => (d.recipes[name].direction = e.target.value))}><option>fwd</option><option>rev</option></select></F>
                 <F label="잼 타임아웃(ms)"><input className="input" type="number" value={r.jam_timeout_ms} onChange={(e) => up((d) => (d.recipes[name].jam_timeout_ms = +e.target.value))} /></F>
                 <F label="방출 지연(ms)"><input className="input" type="number" value={r.release_delay_ms} onChange={(e) => up((d) => (d.recipes[name].release_delay_ms = +e.target.value))} /></F>
-                <F label="출구 정지(축적)"><label className="flex h-9 items-center gap-2 text-sm"><input type="checkbox" checked={r.stop_at_exit} onChange={(e) => up((d) => (d.recipes[name].stop_at_exit = e.target.checked))} /> 사용</label></F>
+                <F label="출구 정지(축적)"><label className="flex h-9 items-center gap-2 text-sm"><input type="checkbox" checked={r.stop_at_exit} onChange={(e) => up((d) => (d.recipes[name].stop_at_exit = e.target.checked))} /> {t('사용')}</label></F>
                 <F label="무부하 정지(ms)"><input className="input" type="number" value={r.idle_stop_ms} onChange={(e) => up((d) => (d.recipes[name].idle_stop_ms = +e.target.value))} /></F>
-                <F label="활성"><label className="flex h-9 items-center gap-2 text-sm"><input type="radio" checked={p.active_recipe === name} onChange={() => up((d) => (d.active_recipe = name))} /> 기본</label></F>
+                <F label="활성"><label className="flex h-9 items-center gap-2 text-sm"><input type="radio" checked={p.active_recipe === name} onChange={() => up((d) => (d.active_recipe = name))} /> {t('기본')}</label></F>
               </Row>
             ))}
           </Section>
@@ -171,11 +183,12 @@ export default function ProfilePage({ snap }: { snap: Snapshot }) {
 }
 
 function Section({ title, children, onAdd }: { title: string; children: React.ReactNode; onAdd?: () => void }) {
+  const t = useT()
   return (
     <section className="card">
       <div className="flex items-center justify-between">
-        <span className="label">{title}</span>
-        {onAdd && <button className="btn btn-ghost !px-3 !py-1 !text-sm" onClick={onAdd}>+ 추가</button>}
+        <span className="label">{t(title)}</span>
+        {onAdd && <button className="btn btn-ghost !px-3 !py-1 !text-sm" onClick={onAdd}>{t('+ 추가')}</button>}
       </div>
       <div className="mt-2 space-y-2">{children}</div>
     </section>
@@ -191,7 +204,8 @@ function Row({ children, onDel }: { children: React.ReactNode; onDel?: () => voi
   )
 }
 function F({ label, children, wide }: { label: string; children: React.ReactNode; wide?: boolean }) {
-  return <label className={`block ${wide ? 'sm:col-span-3' : ''}`}><span className="label">{label}</span><div className="mt-1">{children}</div></label>
+  const t = useT()
+  return <label className={`block ${wide ? 'sm:col-span-3' : ''}`}><span className="label">{t(label)}</span><div className="mt-1">{children}</div></label>
 }
 function DrvSel({ v, names, onChange }: { v: string; names: string[]; onChange: (v: string) => void }) {
   return <select className="input" value={v} onChange={(e) => onChange(e.target.value)}>{names.map((n) => <option key={n}>{n}</option>)}</select>

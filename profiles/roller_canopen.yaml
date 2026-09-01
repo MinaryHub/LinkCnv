@@ -1,0 +1,23 @@
+# Roller conveyor with CiA 402 BLDC drivers on CANopen (Pi CAN HAT, can0) + CiA 401 remote I/O node.
+version: 1
+module: { id: CNV-04, name: CANopen Roller, type: roller, length_mm: 1500 }
+drivers:
+  - name: can
+    kind: canopen
+    params: { channel: can0, bustype: socketcan, bitrate: 500000, io_node: 0x20, di_index: 0x6000, do_index: 0x6200 }
+motors:
+  - name: main
+    driver: can
+    addr: 3                       # CANopen node id
+    max_rpm: 3000
+    max_hz: 50
+    regs: { mode: 3, velocity_scale: 1, rated_current_a: 4.2 }
+actuators:
+  - { name: stopper, driver: can, do: 0, kind: stopper }
+sensors:
+  - { name: in_pe,  driver: can, di: 0, role: entry }
+  - { name: out_pe, driver: can, di: 1, role: exit }
+  - { name: estop,  driver: can, di: 7, role: estop, nc: true }
+recipes:
+  default: { speed_pct: 50, direction: fwd, jam_timeout_ms: 8000 }
+active_recipe: default

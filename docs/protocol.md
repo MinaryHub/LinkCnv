@@ -33,7 +33,9 @@
 | `handshake/busy` (retained) | pub | `{"busy": bool, "carrier": id, "module"}` — 출구 센서 ON(홀드 아님) ~ OFF + `hold_ms` |
 | `carrier` | pub | 출구 통과 완료 시 `{"id", "from", "to", "ts"}` |
 | `alarm` | pub | 알람 dict + `event: raise\|clear` |
-| `robot/request` · `robot/done` | pub/sub | (Phase 3) 로봇 픽/플레이스 요청·완료 `{"slot":"exit","carrier":...}` |
+| `robot/request` (retained) | pub | 출구 홀드 시 `{"op":"pick","slot":"exit","carrier","module","ts"}`, 완료 시 `{"op":null}` |
+| `robot/done` | sub | `{"carrier"}` — 홀드 해제(방출). 물리적 완료는 출구 센서 OFF 로 판정 |
+| `robot/place` | sub | `{"carrier"}` — 플레이스 예약(+캐리어 ID 부여). 불가 시 `robot/place_rejected` 발행 |
 | `linkcnv/discovery/<id>` (retained, LWT) | pub | `{"id","name","type","ip","port","online","upstream","downstream","ts"}` — 각 모듈이 구독해 `link.discovered` 로 노출, 라인 구성 툴이 수집 |
 
 ## 하드와이어 핸드셰이크 (구현됨, 모듈 간 4선 + 공통)
@@ -52,9 +54,47 @@ B는 `A_BUSY` 상승 에지에서 모터 기동(idle_stop 상태라도), 입구 
 - 입구 감지 시 큐의 캐리어 ID가 이송물에 부여되고, 출구 통과 완료 시 `carrier` 토픽으로 하류에 전달. ID가 없으면 `C<ms>` 자동 생성.
 - 프로파일 검증: `hw` 모드는 `driver` 필수, `mqtt` 모드는 `module_id` 필수.
 
-## Modbus TCP 서버 맵 (Phase 3, PLC 연계, unit 1, port 5020)
+## Modbus TCP 서버 맵 (구현됨, PLC 연계, 기본 unit 1 · port 5020, 프로파일 `northbound.modbus_server`)
 | 영역 | 주소 | 내용 |
 |---|---|---|
-| Coils(FC5) | 0 start · 1 stop · 2 reset · 3 release · 4 manual · 5 auto | 명령(펄스) |
+| Coils(FC5) | 0 start · 1 stop · 2 reset · 3 release · 4 manual · 5 auto | 명령. 서버가 실행 후 자동 클리어(펄스) |
 | Discrete In(FC2) | 0 running · 1 idle · 2 fault · 3 estop · 4 jam · 5 entry · 6 exit · 7 ready · 8 busy | 상태 |
-| Holding(FC3/6) | 0 state(enum) · 1 speed_pct · 2 recipe idx · 3 alarm count · 4 items_in_transit · 10-11 in count(u32) · 12-13 out count(u32) | 데이터 |
+| Holding/Input(FC3/FC4) | 0 state(init0 idle1 running2 jam3 fault4 manual5 estop6) · 1 speed_pct · 2 recipe idx(이름 정렬) · 3 alarm count · 4 items_in_transit · 10-11 in count(u32 hi/lo) · 12-13 out count(u32) | 100ms 주기 갱신 |
+
+
+## 라인 / 플릿 REST (모든 모듈이 라인 마스터 가능, MQTT 필요)
+| Method | Path | 설명 |
+|---|---|---|
+| GET | `/api/line` | 브로커의 모든 모듈: discovery+status 병합, `chains` = 상류→하류 정렬 |
+| POST | `/api/line/{start\|stop\|reset\|release}` | `{targets?: [id]}` — 각 모듈 `cmd` 토픽으로 발행(생략 시 전체) |
+| GET | `/api/line/ota/status` | 플릿 롤아웃 상태(로그·모듈별 결과) |
+| POST | `/api/line/ota/start` | `{targets?}` — 체인 순서대로 각 모듈 REST OTA check→apply→새 버전 헬스 확인. 실패 시 중단(해당 모듈은 자체 롤백) |
+
+## 로봇 REST
+| Method | Path | 설명 |
+|---|---|---|
+| GET | `/api/robot/task` | 현재 픽 요청/통계 (`northbound.robot.enabled` 필요) |
+| GET | `/api/robot/place_ready` | `{ready}` — idle/running & 입구 비어있음 & 인계 수신 없음 & 차단 알람 없음 |
+| POST | `/api/robot/place` | `{carrier?}` 플레이스 예약(다음 입구 감지 물품에 ID 부여) |
+| POST | `/api/robot/done` | `{carrier?}` 픽 완료 ack(출구 홀드 해제) |
+
+
+## OPC UA (구현됨, `northbound.opcua`, 기본 opc.tcp://<ip>:4840/linkcnv/)
+ns=2(`http://linkcnv.local`), Objects/LinkCnv 아래:
+`State, Recipe, ItemsInTransit, CountIn/Out/Jams, AlarmCount, Sensors/<name>, Motors/<name>/{Running,SpeedPct,ActualHz,CurrentA,Fault}` (200ms 갱신, 읽기 전용) + 메서드 `Start() Stop() Reset() Release()` → Boolean.
+
+## 인증 (`auth`, 기본 비활성)
+- `POST /api/auth/login {pin}` → `{token, role}` (HMAC 서명, `token_ttl_min`), `GET /api/auth/me`
+- 역할: viewer(조회) < operator(운전/조그/레시피/캐리어/라인 제어) < admin(프로파일 저장, OTA 적용/롤백, 플릿 OTA)
+- 비활성 시 모든 요청이 admin으로 처리(벤치/테스트 편의). 활성 시 토큰 없는 쓰기 요청은 403.
+
+## 진단 (`diagnostics`)
+- `GET /api/metrics/{motor}?minutes=&source=ram|db` → `{columns:[ts,current_a,hz,running], data, diag}`
+- 1초 샘플(RAM 링버퍼 2시간) + N번째마다 SQLite `metrics` 저장(`retention_hours` 보존)
+- 운전 중 속도 버킷(10% 단위)별 전류 베이스라인(Welford) 학습, z-score ≥ `current_zscore`가 `current_sustain_s` 지속되면 `PREDICTIVE_<motor>` 경고(warning) — 베어링 마모·장력 이상 조기 감지 용도
+
+## CANopen / EtherCAT (드라이버 kind: `canopen`, `ethercat`)
+- 모터: CiA 402 velocity mode. 공용 로직 `hal/cia402.py`(statusword 해석, 기동 시퀀스 controlword) — 단위테스트 완료.
+- `motors[].regs`: `{mode: 3, velocity_scale, rated_current_a}`. CANopen `addr`=node id, EtherCAT `addr`=슬레이브 위치(1부터).
+- I/O: CiA 401 스타일 노드(`io_node`/`io_slave`, `di_index`/`do_index`, 8ch/서브인덱스).
+- 설치: `pip install 'linkcnv[can]'` (python-can+canopen) / `'linkcnv[ethercat]'` (pysoem, CAP_NET_RAW 필요). **실기 하드웨어 검증 필수** — SDO 주기 통신 기반이므로 고밀도 라인은 PDO 최적화 여지 있음.

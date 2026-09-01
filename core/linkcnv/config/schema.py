@@ -17,6 +17,8 @@ class DriverKind(str, Enum):
     gpio = "gpio"
     modbus_rtu = "modbus_rtu"
     modbus_tcp = "modbus_tcp"
+    canopen = "canopen"
+    ethercat = "ethercat"
 
 
 class DriverCfg(BaseModel):
@@ -69,9 +71,10 @@ class MotorCfg(BaseModel):
     dir_do: int | None = None
     pwm_ch: int | None = None
     # Modbus motor: register map (inverter-vendor specific, injected via profile)
-    regs: dict[str, int] = Field(
+    regs: dict[str, int | float] = Field(
         default_factory=dict,
-        description="e.g. {cmd: 0x2000, freq: 0x2001, status: 0x2100, out_freq: 0x2103, current: 0x2104}",
+        description="bus-specific map: modbus register addresses (int), or canopen/ethercat "
+                    "params like velocity_scale / rated_current_a (float)",
     )
     cmd_words: dict[str, int] = Field(
         default_factory=lambda: {"fwd": 1, "rev": 2, "stop": 5, "reset": 7},
@@ -119,6 +122,46 @@ class MqttCfg(BaseModel):
     status_period_ms: int = 1000
 
 
+class ModbusServerCfg(BaseModel):
+    enabled: bool = False
+    port: int = 5020
+    unit: int = 1
+
+
+class RobotCfg(BaseModel):
+    enabled: bool = False
+    pick_timeout_ms: int = Field(30000, description="robot/request unanswered -> warning (0 = off)")
+
+
+class OpcuaCfg(BaseModel):
+    enabled: bool = False
+    port: int = 4840
+
+
+class NorthboundCfg(BaseModel):
+    modbus_server: ModbusServerCfg = Field(default_factory=ModbusServerCfg)
+    robot: RobotCfg = Field(default_factory=RobotCfg)
+    opcua: OpcuaCfg = Field(default_factory=OpcuaCfg)
+
+
+class AuthCfg(BaseModel):
+    """Role-based access. Disabled by default (open access, e.g. bench setup).
+    PINs are numeric strings shown on the touch panel keypad."""
+    enabled: bool = False
+    operator_pin: str = "1234"
+    admin_pin: str = "9999"
+    token_ttl_min: int = 720
+
+
+class DiagnosticsCfg(BaseModel):
+    sample_period_s: float = 1.0
+    persist_every_n: int = 10            # write every Nth sample to sqlite
+    retention_hours: int = 72
+    current_zscore: float = Field(3.0, description="anomaly threshold (0 = disable)")
+    current_sustain_s: int = 10
+    min_baseline_samples: int = 60
+
+
 class ModuleInfo(BaseModel):
     id: str = "CNV-01"
     name: str = "Conveyor"
@@ -136,6 +179,9 @@ class Profile(BaseModel):
     sensors: list[SensorCfg] = Field(default_factory=list)
     handshake: HandshakeCfg = Field(default_factory=HandshakeCfg)
     mqtt: MqttCfg = Field(default_factory=MqttCfg)
+    northbound: NorthboundCfg = Field(default_factory=NorthboundCfg)
+    auth: AuthCfg = Field(default_factory=AuthCfg)
+    diagnostics: DiagnosticsCfg = Field(default_factory=DiagnosticsCfg)
     recipes: dict[str, Recipe] = Field(default_factory=lambda: {"default": Recipe()})
     active_recipe: str = "default"
     control_period_ms: int = Field(20, ge=5, le=200)

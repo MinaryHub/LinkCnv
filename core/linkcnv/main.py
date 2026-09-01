@@ -52,6 +52,7 @@ async def lifespan(app: FastAPI):
 
     profile = _initial_profile()
     controller = Controller(profile, on_event=on_event)
+    controller.store = store
     set_ctx(AppCtx(controller=controller, store=store, bus=bus, ota=OtaClient(), started=time.time()))
     await controller.start()
     await store.add("system", {"action": "boot", "version": __version__, "module": profile.module.id})
