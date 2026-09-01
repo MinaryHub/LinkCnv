@@ -225,7 +225,7 @@ function ConveyorView({ snap }: { snap: Snapshot }) {
     <div className="relative mt-3 h-28 select-none">
       {/* belt */}
       <div className="absolute left-4 right-4 top-10 h-10 overflow-hidden rounded-md border border-zinc-700 bg-zinc-800">
-        <div className={`h-full w-[200%] bg-[repeating-linear-gradient(90deg,#3f3f46_0_24px,#27272a_24px_48px)] ${running ? (rev ? 'animate-[belt_1s_linear_infinite]' : 'animate-[belt_1s_linear_infinite_reverse]') : ''}`} />
+        <div className={`h-full w-[200%] bg-[repeating-linear-gradient(90deg,#3f3f46_0_24px,#27272a_24px_48px)] ${running ? (rev ? 'animate-[belt_1s_linear_infinite_reverse]' : 'animate-[belt_1s_linear_infinite]') : ''}`} />
       </div>
       <style>{`@keyframes belt { from { transform: translateX(-48px) } to { transform: translateX(0) } }`}</style>
       {/* items */}
