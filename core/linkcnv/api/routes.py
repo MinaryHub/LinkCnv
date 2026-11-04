@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 from .. import __version__
 from ..config import Profile, list_profiles, load_profile, profiles_dir, save_profile
+from ..config.presets import catalogue, lint_profile
 from .auth import login as auth_login
 from .auth import request_role, require
 from .deps import ctx
@@ -38,18 +39,6 @@ class JogReq(BaseModel):
     direction: str = "fwd"
     speed_pct: float = 30
     run: bool = True
-
-
-@router.post("/control/{action}")
-async def control(action: str, _role: str = require("operator")) -> dict:
-    if action not in ("start", "stop", "reset", "manual", "auto", "release"):
-        raise HTTPException(404, "unknown action")
-    try:
-        res = await ctx().controller.send(action)
-    except Exception as e:  # noqa: BLE001
-        raise _err(e)
-    await ctx().store.add("command", {"action": action, "result": res})
-    return res
 
 
 @router.post("/control/jog")
@@ -86,6 +75,20 @@ async def set_carrier(req: CarrierReq, _role: str = require("operator")) -> dict
         return await ctx().controller.send("carrier", **req.model_dump())
     except Exception as e:  # noqa: BLE001
         raise _err(e)
+
+
+# generic /control/{action} must be registered after the fixed /control/* routes
+# (jog, recipe, carrier) or it shadows them
+@router.post("/control/{action}")
+async def control(action: str, _role: str = require("operator")) -> dict:
+    if action not in ("start", "stop", "reset", "manual", "auto", "release"):
+        raise HTTPException(404, "unknown action")
+    try:
+        res = await ctx().controller.send(action)
+    except Exception as e:  # noqa: BLE001
+        raise _err(e)
+    await ctx().store.add("command", {"action": action, "result": res})
+    return res
 
 
 # ---------------------------------------------------------------- io
@@ -150,6 +153,19 @@ async def profile_template(file: str) -> dict:
     return load_profile(p).model_dump(mode="json")
 
 
+@router.get("/config/presets")
+async def profile_presets() -> dict:
+    """Sensor roles/sets and motor types with vendor examples for the setup UI."""
+    return catalogue()
+
+
+@router.post("/config/profile/lint")
+async def profile_lint(raw: dict) -> dict:
+    """Non-fatal setup check (missing E-Stop, duplicate channels, motor/driver mismatch...)."""
+    issues = lint_profile(raw)
+    return {"ok": not any(i["level"] == "error" for i in issues), "issues": issues}
+
+
 @router.get("/config/schema")
 async def profile_schema() -> dict:
     return Profile.model_json_schema()
@@ -164,6 +180,14 @@ class SimReq(BaseModel):
     motor: str | None = None
     code: int | None = None
     pressed: bool | None = None
+    pos_mm: float | None = None
+    size: str | None = None
+    length_mm: float | None = None
+    width_mm: float | None = None
+    height_mm: float | None = None
+    weight_kg: float | None = None
+    color: str | None = None
+    interval_ms: int | None = None
 
 
 @router.post("/sim")

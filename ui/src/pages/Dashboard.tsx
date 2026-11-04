@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import type { Snapshot } from '../api'
 import { api } from '../api'
 import { Dot, ErrorBar, StateBadge, useAction } from '../components'
@@ -54,6 +55,7 @@ export default function Dashboard({ snap }: { snap: Snapshot }) {
             <button className="btn btn-ghost !py-1.5 !text-sm" onClick={() => run(() => api.sim({ op: 'fault', code: 21 }))}>{t('모터 고장')}</button>
             <button className="btn btn-danger !py-1.5 !text-sm" onClick={() => run(() => api.sim({ op: 'estop', pressed: true }))}>{t('E-Stop 누름')}</button>
             <button className="btn btn-ghost !py-1.5 !text-sm" onClick={() => run(() => api.sim({ op: 'estop', pressed: false }))}>{t('E-Stop 해제')}</button>
+            <Link to="/sim" className="ml-auto text-sm text-emerald-400 hover:underline">{t('3D 시뮬레이션 →')}</Link>
           </div>
         )}
       </section>

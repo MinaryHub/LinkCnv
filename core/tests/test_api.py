@@ -58,3 +58,14 @@ async def test_ota_dev_mode(client):
     r = await client.get("/api/ota/status")
     assert r.json()["available_updater"] is False
     assert (await client.post("/api/ota/apply")).status_code == 409
+
+
+async def test_fixed_control_routes_not_shadowed(client):
+    r = await client.post("/api/control/recipe", json={"name": "default"})
+    assert r.status_code == 200, r.text
+    r = await client.post("/api/control/carrier", json={"id": "C-1"})
+    assert r.status_code == 200, r.text
+    assert (await client.post("/api/control/manual")).status_code == 200
+    r = await client.post("/api/control/jog",
+                          json={"direction": "fwd", "speed_pct": 20, "run": False})
+    assert r.status_code == 200, r.text

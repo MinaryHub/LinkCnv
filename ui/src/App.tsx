@@ -10,10 +10,13 @@ import { StateBadge } from './components'
 import Diagnostics from './pages/Diagnostics'
 import { useI18n } from './i18n'
 import { LoginDialog, useAuth } from './auth'
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
+
+const Sim3D = lazy(() => import('./pages/Sim3D'))
 
 const nav = [
   ['/', '대시보드'],
+  ['/sim', '3D 시뮬'],
   ['/manual', '수동조작'],
   ['/profile', '프로파일'],
   ['/diag', '진단'],
@@ -49,6 +52,7 @@ export default function App() {
         ) : (
           <Routes>
             <Route path="/" element={<Dashboard snap={snap} />} />
+            <Route path="/sim" element={<Suspense fallback={<div className="text-zinc-500">3D…</div>}><Sim3D snap={snap} /></Suspense>} />
             <Route path="/manual" element={<Manual snap={snap} />} />
             <Route path="/profile" element={<ProfilePage snap={snap} />} />
             <Route path="/diag" element={<Diagnostics snap={snap} />} />
@@ -58,7 +62,7 @@ export default function App() {
           </Routes>
         )}
       </main>
-      <nav className="grid grid-cols-7 border-t border-zinc-800 bg-zinc-900">
+      <nav className="grid grid-cols-8 border-t border-zinc-800 bg-zinc-900">
         {nav.map(([to, label]) => (
           <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) =>
             `py-3 text-center text-sm font-medium ${isActive ? 'text-emerald-400 border-t-2 border-emerald-400' : 'text-zinc-400'}`}>

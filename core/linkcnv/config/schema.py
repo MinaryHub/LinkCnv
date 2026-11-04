@@ -39,6 +39,10 @@ class SensorRole(str, Enum):
     generic = "generic"
 
 
+SensorKind = Literal["photo_eye", "reflector", "proximity", "limit_switch", "push_button",
+                     "safety", "thermal", "generic"]
+
+
 class SensorCfg(BaseModel):
     name: str
     driver: str
@@ -46,6 +50,10 @@ class SensorCfg(BaseModel):
     role: SensorRole = SensorRole.generic
     nc: bool = Field(False, description="normally-closed: active when input is LOW")
     debounce_ms: int = 20
+    kind: SensorKind | None = Field(None, description="physical sensor type (UI hint / defaults)")
+    position_mm: float | None = Field(
+        None, description="mounting position along the conveyor from the entry end (mm). "
+                          "Default: entry=0, exit=length, mid=length/2. Used by 3D view and sim.")
 
 
 class ActuatorCfg(BaseModel):
@@ -58,9 +66,16 @@ class ActuatorCfg(BaseModel):
     default_on: bool = False
 
 
+MotorType = Literal["sim", "inverter", "bldc", "gpio_relay", "gpio_pwm", "mdr", "servo", "custom"]
+
+
 class MotorCfg(BaseModel):
     name: str
     driver: str
+    type: MotorType | None = Field(None, description="motor/drive family (see config.presets)")
+    rated_kw: float | None = None
+    gear_ratio: float = Field(1.0, gt=0, description="motor rpm / drive pulley rpm")
+    pulley_dia_mm: float | None = Field(None, gt=0, description="drive pulley / roller diameter")
     addr: int = Field(1, description="slave id (modbus) or channel (gpio)")
     max_rpm: float = 1750
     accel_ms: int = 500
@@ -81,6 +96,13 @@ class MotorCfg(BaseModel):
     )
     freq_scale: float = Field(100.0, description="register units per Hz (e.g. 100 => 0.01Hz)")
     max_hz: float = 60.0
+
+    def surface_speed_mm_s(self) -> float | None:
+        """Belt/roller surface speed at 100% (max_rpm), or None if geometry unknown."""
+        if not self.pulley_dia_mm:
+            return None
+        import math
+        return self.max_rpm / self.gear_ratio * math.pi * self.pulley_dia_mm / 60.0
 
 
 class Recipe(BaseModel):
@@ -215,6 +237,14 @@ class Profile(BaseModel):
     # convenience -------------------------------------------------------
     def sensors_by_role(self, role: SensorRole) -> list[SensorCfg]:
         return [s for s in self.sensors if s.role == role]
+
+    def sensor_position(self, s: SensorCfg) -> float | None:
+        """Mounting position along the conveyor (mm from entry end); None = not positional."""
+        if s.position_mm is not None:
+            return s.position_mm
+        length = float(self.module.length_mm)
+        return {SensorRole.entry: 0.0, SensorRole.exit: length,
+                SensorRole.mid: length / 2}.get(s.role)
 
     @property
     def recipe(self) -> Recipe:

@@ -236,11 +236,32 @@ class Controller:
             raise RuntimeError("no sim driver in profile")
         s = sims[0]
         op = a.get("op")
+        item_keys = ("size", "length_mm", "width_mm", "height_mm", "weight_kg", "color")
+        item_kw = {k: a[k] for k in item_keys if a.get(k) is not None}
         if op == "inject":
-            item = s.inject_item(a.get("id"))
+            item = s.inject_item(a.get("id"), **item_kw)
             if a.get("id"):
                 self.seq.pending_carrier = a["id"]   # like a barcode read at entry
             return item
+        if op == "place":
+            if a.get("pos_mm") is None:
+                raise RuntimeError("place needs pos_mm")
+            try:
+                item = s.place_item(float(a["pos_mm"]), a.get("id"), **item_kw)
+            except ValueError as e:
+                raise RuntimeError(str(e)) from e
+            if a.get("id") and item["pos_mm"] - item["len_mm"] / 2 <= 0:
+                self.seq.pending_carrier = a["id"]   # placed over the entry eye
+            return item
+        if op == "remove":
+            if not s.remove_item(str(a.get("id"))):
+                raise RuntimeError(f"no item {a.get('id')}")
+            return {"ok": True}
+        if op == "clear":
+            return {"removed": s.clear_items()}
+        if op == "auto_feed":
+            s.set_auto_feed(int(a.get("interval_ms") or 0), a.get("size"))
+            return {"auto_feed_ms": s.auto_feed_ms, "size": s.auto_feed_size}
         if op == "force_di":
             s.force_di(int(a["ch"]), a.get("value"))
             return {"forced": s.forced_di}
@@ -434,11 +455,14 @@ class Controller:
             "state": self.sm.state,
             "recipe": p.active_recipe,
             "recipe_cfg": p.recipe.model_dump(),
-            "sensors": [{"name": s.name, "role": s.role, "value": self.sensors.get(s.name)}
+            "sensors": [{"name": s.name, "role": s.role, "kind": s.kind, "di": s.di,
+                         "driver": s.driver, "position_mm": p.sensor_position(s),
+                         "value": self.sensors.get(s.name)}
                         for s in p.sensors],
             "outputs": [{"name": a.name, "kind": a.kind, "value": self.outputs.get(a.name, False)}
                         for a in p.actuators],
-            "motors": [{"name": m.name, **self.motors.get(m.name, MotorStatus()).__dict__}
+            "motors": [{"name": m.name, "type": m.type, "surface_mm_s": m.surface_speed_mm_s(),
+                        **self.motors.get(m.name, MotorStatus()).__dict__}
                        for m in p.motors],
             "alarms": self.alarms.snapshot(),
             "counts": self.seq.counts,

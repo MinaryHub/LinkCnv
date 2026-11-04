@@ -111,8 +111,9 @@ class _ModbusBase(Driver):
         st.running, st.speed_pct = False, 0
 
     async def motor_reset(self, m: MotorCfg) -> None:
+        # some drives (e.g. Delta) take reset on a separate register: regs.reset
         if "reset" in m.cmd_words:
-            await self._wr(m, "cmd", m.cmd_words["reset"])
+            await self._wr(m, "reset" if "reset" in m.regs else "cmd", m.cmd_words["reset"])
 
     async def motor_status(self, m: MotorCfg) -> MotorStatus:
         st = self._motors.setdefault(m.name, MotorStatus())

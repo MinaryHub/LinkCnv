@@ -89,6 +89,27 @@ const EN: Record<string, string> = {
   '운영자 또는 관리자 PIN을 입력하세요.': 'Enter the operator or admin PIN.',
   '지우기': 'Clear', '뷰어': 'viewer', '운영자': 'operator', '관리자': 'admin',
   '권한이 필요합니다': 'Permission required',
+  // setup / 3D sim
+  '3D 시뮬': '3D Sim', '3D 시뮬레이션 →': '3D simulation →', '설정 점검': 'Setup check', '문제 없음': 'No issues',
+  '오류': 'errors', '경고': 'warnings', '추천 센서 세트': 'Recommended sensors', '센서 종류': 'Sensor type',
+  '현재 값': 'Live value', '(저장 후 표시)': '(after save)', 'NC 접점 (B접점)': 'NC contact', '설치 위치(mm)': 'Position (mm)',
+  '기본값': 'default', '폭(mm)': 'Width (mm)', '모터 종류': 'Motor type', '(직접 설정)': '(manual)',
+  '제조사 프리셋': 'Vendor preset', '프리셋 적용…': 'Apply preset…', '권장': 'recommended',
+  '예시 맵입니다 — 반드시 드라이브 매뉴얼로 확인하세요': 'Example map — verify against the drive manual',
+  '가역(정/역)': 'Reversible', '역회전 허용': 'allow reverse', '감속비 (모터:풀리)': 'Gear ratio (motor:pulley)',
+  '구동 풀리/롤러 지름(mm)': 'Pulley/roller dia. (mm)', '정격 출력(kW)': 'Rated power (kW)', '최대 이송 속도': 'Max conveying speed',
+  '풀리 지름을 입력하면 계산됩니다': 'Enter pulley diameter to calculate', '레지스터 맵': 'Register map',
+  '드라이브 파라미터': 'Drive parameters', '명령 워드 (운전 명령 레지스터에 쓰는 값)': 'Command words (written to the command register)',
+  '고급 (JSON)': 'Advanced (JSON)', '최대 주파수 Hz': 'Max Hz', '최대 회전수 rpm': 'Max rpm', '주파수 단위(×/Hz)': 'Freq units per Hz',
+  '가속(ms)': 'Accel (ms)', '감속(ms)': 'Decel (ms)', '운전 DO': 'Run DO', '방향 DO': 'Direction DO', 'PWM 채널(속도)': 'PWM ch (speed)',
+  '주소/노드 ID': 'Address / node id', '정회전': 'Forward', '역회전': 'Reverse', '올리기': 'Place', '제거': 'Remove', '보기': 'View',
+  '가상 물품': 'Virtual items', '소형 박스': 'Small box', '중형 박스': 'Medium box', '대형 박스': 'Large box', '토트(상자)': 'Tote',
+  '팔레트': 'Pallet', '직접 입력': 'Custom', '입구에 투입': 'Feed at entry', '모두 제거': 'Clear all', '자동 투입': 'Auto feed',
+  '무작위': 'random', '자동 투입 시작': 'Start auto feed', '자동 투입 중지': 'Stop auto feed', '이상 상황 시뮬레이션': 'Fault simulation',
+  '벨트 위 물품': 'Items on conveyor', '벨트 위': 'On belt', '적재': 'load', '센서': 'Sensors',
+  '벨트를 클릭하면 물품을 올립니다 (빨간 미리보기 = 자리 없음)': 'Click the belt to place an item (red preview = no room)',
+  '제거할 물품을 클릭하세요': 'Click an item to remove it', '드래그: 회전 · 휠: 확대 · 우클릭 드래그: 이동': 'Drag: orbit · wheel: zoom · right-drag: pan',
+  '물품 ID (비우면 자동, 캐리어 ID로 전달)': 'Item id (blank = auto; used as carrier id)',
 }
 
 type Lang = 'ko' | 'en'
