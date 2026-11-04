@@ -309,7 +309,8 @@ class Controller:
             entry = self._role_value(SensorRole.entry)
             exit_ = self._role_value(SensorRole.exit)
             running = any(self._motor_cmd.get(m.name, (False,))[0] for m in self.profile.motors)
-            out = self.seq.step(entry, exit_, running)
+            out = self.seq.step(entry, exit_, running,
+                                self._role_value(SensorRole.accel), self._role_value(SensorRole.decel))
             if out.jam:
                 self.sm.fire(Event.jam)
                 self.alarms.raise_("JAM", f"Jam detected ({out.jam})", "error", reason=out.jam)
@@ -434,8 +435,9 @@ class Controller:
             "state": self.sm.state,
             "recipe": p.active_recipe,
             "recipe_cfg": p.recipe.model_dump(),
-            "sensors": [{"name": s.name, "role": s.role, "value": self.sensors.get(s.name)}
-                        for s in p.sensors],
+            "sensors": [{"name": s.name, "role": s.role, "value": self.sensors.get(s.name),
+                         "pos_mm": p.sensor_pos_mm(s)} for s in p.sensors],
+            "zone": self.seq.zone,
             "outputs": [{"name": a.name, "kind": a.kind, "value": self.outputs.get(a.name, False)}
                         for a in p.actuators],
             "motors": [{"name": m.name, **self.motors.get(m.name, MotorStatus()).__dict__}

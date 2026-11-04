@@ -40,18 +40,6 @@ class JogReq(BaseModel):
     run: bool = True
 
 
-@router.post("/control/{action}")
-async def control(action: str, _role: str = require("operator")) -> dict:
-    if action not in ("start", "stop", "reset", "manual", "auto", "release"):
-        raise HTTPException(404, "unknown action")
-    try:
-        res = await ctx().controller.send(action)
-    except Exception as e:  # noqa: BLE001
-        raise _err(e)
-    await ctx().store.add("command", {"action": action, "result": res})
-    return res
-
-
 @router.post("/control/jog")
 async def jog(req: JogReq, _role: str = require("operator")) -> dict:
     try:
@@ -91,6 +79,20 @@ async def set_carrier(req: CarrierReq, _role: str = require("operator")) -> dict
 # ---------------------------------------------------------------- io
 class DoReq(BaseModel):
     value: bool
+
+
+# generic actions last: FastAPI matches routes in order, so /control/{action} must not
+# shadow /control/jog, /control/recipe and /control/carrier above.
+@router.post("/control/{action}")
+async def control(action: str, _role: str = require("operator")) -> dict:
+    if action not in ("start", "stop", "reset", "manual", "auto", "release"):
+        raise HTTPException(404, "unknown action")
+    try:
+        res = await ctx().controller.send(action)
+    except Exception as e:  # noqa: BLE001
+        raise _err(e)
+    await ctx().store.add("command", {"action": action, "result": res})
+    return res
 
 
 @router.post("/io/do/{name}")

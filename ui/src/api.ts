@@ -1,9 +1,10 @@
 export type Snapshot = {
-  module: { id: string; name: string; type: string; length_mm: number }
+  module: { id: string; name: string; type: string; length_mm: number; width_mm?: number }
   state: 'init' | 'idle' | 'running' | 'jam' | 'fault' | 'manual' | 'estop'
   recipe: string
   recipe_cfg: Record<string, unknown>
-  sensors: { name: string; role: string; value: boolean | null }[]
+  sensors: { name: string; role: string; value: boolean | null; pos_mm?: number | null }[]
+  zone?: 'normal' | 'accel' | 'decel'
   outputs: { name: string; kind: string; value: boolean }[]
   motors: { name: string; running: boolean; direction: string; speed_pct: number; actual_hz: number; current_a: number; fault: boolean; fault_code: number }[]
   alarms: Alarm[]

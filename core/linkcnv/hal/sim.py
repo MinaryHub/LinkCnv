@@ -3,7 +3,8 @@
 Used for development, CI and the demo UI. The sequencer doesn't know it's a
 simulation - it just reads sensors. Items can be injected via `inject_item()`
 (exposed through the API) and move at a speed proportional to the motor
-speed. Sensor channels bound to entry/exit roles are set by the physics.
+speed. Sensor channels bound to point roles (entry/exit/mid/accel/decel) are
+set by the physics from each sensor's position along the belt.
 """
 from __future__ import annotations
 
@@ -29,6 +30,7 @@ class SimDriver(Driver):
         self.entry_ch: int | None = params.get("entry_ch")
         self.exit_ch: int | None = params.get("exit_ch")
         self.estop_ch: int | None = params.get("estop_ch")
+        self.point_chs: dict[int, float] = {}   # DI channel -> position (mm) of other point sensors
         self.forced_di: dict[int, bool] = {}   # manual overrides from UI
         self._last = time.monotonic()
         self.released: list[dict] = []        # items that left the exit end
@@ -134,6 +136,9 @@ class SimDriver(Driver):
             self.di[self.entry_ch] = occupied(0.0)
         if self.exit_ch is not None:
             self.di[self.exit_ch] = occupied(self.length_mm)
+        # positioned sensors (incl. entry/exit when wired from a profile) override the defaults
+        for ch, pos in self.point_chs.items():
+            self.di[ch] = occupied(pos)
         if self.estop_ch is not None:
             # NC contact: healthy == HIGH
             self.di.setdefault(self.estop_ch, True)

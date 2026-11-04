@@ -58,3 +58,18 @@ async def test_ota_dev_mode(client):
     r = await client.get("/api/ota/status")
     assert r.json()["available_updater"] is False
     assert (await client.post("/api/ota/apply")).status_code == 409
+
+
+async def test_specific_control_routes_not_shadowed(client):
+    """/control/{action} must not swallow /control/recipe, /jog, /carrier (route order)."""
+    r = await client.post("/api/control/recipe", json={"name": "slow"})
+    assert r.status_code == 200, r.text
+    s = (await client.get("/api/status")).json()
+    assert s["recipe"] == "slow" and s["recipe_cfg"]["speed_pct"] == 30
+    r = await client.post("/api/control/recipe", json={"name": "nope"})
+    assert r.status_code != 200
+    # jog reaches its handler (409 outside manual mode), not the generic "unknown action" 404
+    r = await client.post("/api/control/jog", json={"direction": "fwd", "speed_pct": 10, "run": True})
+    assert r.status_code != 404, r.text
+    r = await client.post("/api/control/bogus")
+    assert r.status_code == 404

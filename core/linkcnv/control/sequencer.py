@@ -8,6 +8,11 @@ Rules (all driven by recipe + sensor roles, no conveyor-specific code):
   * Jam: an item entered but exit not seen within jam_timeout_ms -> JAM
   * Jam: exit sensor blocked for jam_timeout_ms while motor running (item stuck) -> JAM
   * idle_stop_ms > 0: stop motor if no items present for that long
+  * Speed zones (optional accel / decel role sensors):
+       - accel sensor rising edge -> run at accel_speed_pct
+         (until that item reaches the decel sensor, or the exit if there is none)
+       - decel sensor rising edge -> run at decel_speed_pct until that item leaves the exit
+       - decel wins over accel; zones are counted per item so several items can overlap
 Phase 2 hook: `downstream_ready` callable; when False items are held at exit.
 """
 from __future__ import annotations
@@ -27,6 +32,7 @@ class SeqOutputs:
     jam: str | None = None         # jam reason or None
     items_in_transit: int = 0
     item_at_exit: bool = False
+    zone: str = "normal"           # normal | accel | decel
 
 
 @dataclass
@@ -44,6 +50,11 @@ class Sequencer:
     carriers: list[str] = field(default_factory=list)   # ids of items in transit (FIFO)
     pending_carrier: str | None = None                   # id offered by link for next entry
     exit_carrier: str | None = None                      # id currently at exit
+    _prev_accel: bool = False
+    _prev_decel: bool = False
+    _accel_n: int = 0              # items currently in the accel zone
+    _decel_n: int = 0              # items currently in the decel zone
+    zone: str = "normal"
 
     def reset(self) -> None:
         self._in_transit.clear()
@@ -55,6 +66,9 @@ class Sequencer:
         self.carriers.clear()
         self.pending_carrier = None
         self.exit_carrier = None
+        self._prev_accel = self._prev_decel = False
+        self._accel_n = self._decel_n = 0
+        self.zone = "normal"
 
     @property
     def holding(self) -> bool:
@@ -64,7 +78,8 @@ class Sequencer:
         """Neighbour announced an incoming item: cancel idle-stop."""
         self._last_item_seen = time.monotonic()
 
-    def step(self, entry: bool | None, exit_: bool | None, motor_running: bool) -> SeqOutputs:
+    def step(self, entry: bool | None, exit_: bool | None, motor_running: bool,
+             accel: bool | None = None, decel: bool | None = None) -> SeqOutputs:
         r: Recipe = self.profile.recipe
         now = time.monotonic()
         out = SeqOutputs(direction=r.direction, speed_pct=r.speed_pct)
@@ -79,6 +94,19 @@ class Sequencer:
             self._prev_entry = entry
             if entry:
                 self._last_item_seen = now
+
+        # --- speed zones (edges); exit edges are applied below
+        if accel is not None:
+            if accel and not self._prev_accel:
+                self._accel_n += 1
+            self._prev_accel = accel
+        if decel is not None:
+            if decel and not self._prev_decel:
+                self._decel_n += 1
+                self._accel_n = max(0, self._accel_n - 1)
+            self._prev_decel = decel
+        exit_rise = bool(exit_) and not self._prev_exit
+        exit_fall = exit_ is not None and not exit_ and self._prev_exit
 
         # --- exit handling
         if exit_ is not None:
@@ -128,6 +156,20 @@ class Sequencer:
         if r.idle_stop_ms > 0 and not self._in_transit and not (exit_ or entry):
             if (now - self._last_item_seen) * 1000 > r.idle_stop_ms:
                 out.motor_run = False
+
+        # --- zone bookkeeping + speed
+        if exit_rise and decel is None:
+            self._accel_n = max(0, self._accel_n - 1)
+        if exit_fall:
+            self._decel_n = max(0, self._decel_n - 1)
+        if entry is not None and not self._in_transit and not exit_ and not entry                 and not accel and not decel:
+            self._accel_n = self._decel_n = 0       # belt empty: drop stale zone state
+        self.zone = "decel" if self._decel_n else "accel" if self._accel_n else "normal"
+        out.zone = self.zone
+        if self.zone == "decel":
+            out.speed_pct = r.decel_speed_pct
+        elif self.zone == "accel":
+            out.speed_pct = r.accel_speed_pct
 
         out.items_in_transit = len(self._in_transit)
         if out.jam:

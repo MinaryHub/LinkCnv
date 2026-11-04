@@ -26,6 +26,22 @@ const EN: Record<string, string> = {
   '로봇 연계': 'Robot', '픽 요청 중:': 'Pick requested:', '(무기명)': '(unnamed)',
   '대기 중': 'idle', '플레이스 가능': 'Place ready', '픽': 'picks', '플레이스': 'places',
   '픽 완료 처리': 'Mark picked',
+  // 3D view
+  '컨베이어 벨트. 드래그해서 시점을 돌릴 수 있습니다.': 'Conveyor belt. Drag to rotate the view.',
+  '벨트를 구동하는 모터(인버터). 출구 쪽 구동 롤러에 연결되어 있습니다.': 'Drive motor (inverter), coupled to the drive roller at the exit end.',
+  '길이': 'Length', '폭': 'Width', '안 함': 'off', '상태': 'State', '센서': 'Sensor', '값': 'Value',
+  '감지': 'detected', '없음': 'clear', '스토퍼': 'Stopper', '물품': 'Item', '위치': 'Position',
+  '진행률': 'Progress', '현재 속도': 'Current speed', '가속 속도': 'Accel speed', '감속 속도': 'Decel speed',
+  '정상 구간': 'Normal', '가속 구간': 'Accel zone', '감속 구간': 'Decel zone', '범위': 'Range',
+  '동작 중': 'active', '위치(mm)': 'Position (mm)', '가속 속도 %': 'Accel speed %', '감속 속도 %': 'Decel speed %', '위': 'Top', '측면': 'Side', '드래그: 회전 · 더블클릭: 초기화': 'Drag: rotate · Double-click: reset',
+  // conveyor types
+  '벨트': 'Belt', '롤러': 'Roller', '체인': 'Chain', '틸트 트레이': 'Tilt tray', '분기': 'Divert', '리프트': 'Lift',
+  '사용자 정의': 'Custom', '분기 암': 'Diverter arm', '직진': 'Straight', '리프트 상승': 'Lift up', '리프트 하강': 'Lift down',
+  // redesign
+  '운전 제어': 'Operation', '입출력': 'I/O', '시뮬레이션': 'Simulation', '물품 투입': 'Inject item',
+  '변경됨': 'Modified', '추가': 'Add', '수동 모드 — 조그와 출력을 직접 조작합니다.': 'Manual mode — jog the motor and drive outputs directly.',
+  '역방향': 'Reverse', '정방향': 'Forward', '누르는 동안': 'hold to run', '시뮬레이션: 강제 입력': 'Simulation: force input',
+  '전체 운전': 'Start all', '전체 정지': 'Stop all',
   // manual
   '모드': 'Mode', '수동 조작': 'Manual control', '자동': 'Auto', '수동 진입': 'Enter manual',
   '자동 복귀': 'Back to auto', '수동 조작은 대기(idle) 상태에서 "수동 진입" 후 가능합니다.':

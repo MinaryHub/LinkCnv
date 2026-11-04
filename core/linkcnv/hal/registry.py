@@ -34,6 +34,9 @@ def build_drivers(profile: Profile) -> dict[str, Driver]:
             for s in profile.sensors:
                 if s.driver != d.name:
                     continue
+                pos = profile.sensor_pos_mm(s)
+                if pos is not None:
+                    d.point_chs[s.di] = pos
                 if s.role.value == "entry":
                     d.entry_ch = s.di
                 elif s.role.value == "exit":

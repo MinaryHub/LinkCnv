@@ -36,7 +36,13 @@ class SensorRole(str, Enum):
     estop = "estop"       # emergency stop (NC contact)
     overload = "overload" # motor/thermal fault input
     home = "home"         # actuator home position
+    accel = "accel"       # start of acceleration zone: speed up to recipe.accel_speed_pct
+    decel = "decel"       # start of deceleration zone: slow down to recipe.decel_speed_pct
     generic = "generic"
+
+
+# roles that detect items at a point along the belt (used for positioning / sim physics)
+POSITION_ROLES = {SensorRole.entry, SensorRole.exit, SensorRole.mid, SensorRole.accel, SensorRole.decel}
 
 
 class SensorCfg(BaseModel):
@@ -46,6 +52,11 @@ class SensorCfg(BaseModel):
     role: SensorRole = SensorRole.generic
     nc: bool = Field(False, description="normally-closed: active when input is LOW")
     debounce_ms: int = 20
+    pos_mm: float | None = Field(
+        None, ge=0,
+        description="position along the belt from the entry end (mm). Default: entry 0, "
+                    "exit = length, other point sensors = middle",
+    )
 
 
 class ActuatorCfg(BaseModel):
@@ -90,6 +101,8 @@ class Recipe(BaseModel):
     release_delay_ms: int = Field(0, description="hold at exit before release (accumulation)")
     stop_at_exit: bool = Field(False, description="stop motor when item reaches exit (accumulate)")
     idle_stop_ms: int = Field(0, description="stop motor after N ms with no item (0 = run continuously)")
+    accel_speed_pct: float = Field(100, ge=0, le=100, description="speed after an accel sensor detects an item")
+    decel_speed_pct: float = Field(30, ge=0, le=100, description="speed after a decel sensor detects an item, until it leaves the exit")
 
 
 class HandshakeSide(BaseModel):
@@ -213,6 +226,18 @@ class Profile(BaseModel):
         return self
 
     # convenience -------------------------------------------------------
+    def sensor_pos_mm(self, s: SensorCfg) -> float | None:
+        """Position of a point sensor along the belt (None for non-positional roles)."""
+        if s.role not in POSITION_ROLES:
+            return None
+        if s.pos_mm is not None:
+            return min(float(s.pos_mm), float(self.module.length_mm))
+        if s.role == SensorRole.entry:
+            return 0.0
+        if s.role == SensorRole.exit:
+            return float(self.module.length_mm)
+        return self.module.length_mm / 2
+
     def sensors_by_role(self, role: SensorRole) -> list[SensorCfg]:
         return [s for s in self.sensors if s.role == role]
 
