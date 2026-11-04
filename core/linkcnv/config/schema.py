@@ -66,7 +66,45 @@ class ActuatorCfg(BaseModel):
     default_on: bool = False
 
 
-MotorType = Literal["sim", "inverter", "bldc", "gpio_relay", "gpio_pwm", "mdr", "servo", "custom"]
+MotorType = Literal["sim", "inverter", "analog", "bldc", "gpio_relay", "gpio_pwm", "mdr", "servo",
+                    "custom"]
+
+AnalogSignal = Literal["0-10V", "2-10V", "0-5V", "1-5V", "4-20mA", "0-20mA"]
+
+
+class AnalogOutCfg(BaseModel):
+    """Analog speed reference to a drive's AI terminal (see hal/analog.py).
+
+    speed 0..100 % maps linearly onto `signal` (e.g. 4-20mA). The physical device
+    produces 0..`device_max` (V or mA) for 0..`raw_max` counts (or 0..100 % PWM duty).
+    """
+    device: Literal["pwm", "mcp4725", "gp8403", "modbus_ao", "sim"] = "pwm"
+    driver: str | None = Field(None, description="driver owning the output (default: motor driver)")
+    channel: int = Field(0, description="GPIO pin (pwm) / DAC channel (gp8403 0|1) / AO register")
+    signal: AnalogSignal = "0-10V"
+    device_max: float = Field(10.0, gt=0, description="device output at full scale, V or mA")
+    raw_max: int = Field(4095, gt=0, description="counts at full scale (DAC / AO register)")
+    unit: int | None = Field(None, description="modbus slave id (default driver io_unit)")
+    i2c_bus: int = 1
+    i2c_addr: int = 0x60
+    min_speed_pct: float = Field(0, ge=0, le=100, description="clamp while running (drive minimum)")
+    invert: bool = False
+
+
+class AnalogInCfg(BaseModel):
+    """Analog feedback from the drive (its AO: output frequency / current / speed)."""
+    quantity: Literal["hz", "current_a", "rpm"] = "hz"
+    device: Literal["mcp3008", "ads1115", "modbus_ai", "sim"] = "modbus_ai"
+    driver: str | None = None
+    channel: int = 0
+    signal: AnalogSignal = "0-10V"
+    device_max: float = Field(10.0, gt=0, description="input level read as ADC full scale, V or mA")
+    raw_max: int = Field(4095, gt=0, description="counts at full scale (modbus AI)")
+    unit: int | None = None
+    i2c_bus: int = 1
+    i2c_addr: int = 0x48
+    value_min: float = Field(0, description="engineering value at signal minimum")
+    value_max: float = Field(60, description="engineering value at signal maximum")
 
 
 class MotorCfg(BaseModel):
@@ -85,6 +123,9 @@ class MotorCfg(BaseModel):
     run_do: int | None = None
     dir_do: int | None = None
     pwm_ch: int | None = None
+    # Analog speed reference (run/dir via run_do/dir_do on the motor driver) + optional feedback
+    analog: AnalogOutCfg | None = None
+    feedback: list[AnalogInCfg] = Field(default_factory=list)
     # Modbus motor: register map (inverter-vendor specific, injected via profile)
     regs: dict[str, int | float] = Field(
         default_factory=dict,
@@ -224,6 +265,10 @@ class Profile(BaseModel):
             for x in grp:
                 if x.driver not in dnames:
                     raise ValueError(f"{x.name}: unknown driver '{x.driver}'")
+        for m in self.motors:
+            for a in ([m.analog] if m.analog else []) + list(m.feedback):
+                if a.driver is not None and a.driver not in dnames:
+                    raise ValueError(f"{m.name}: analog driver '{a.driver}' unknown")
         if self.active_recipe not in self.recipes:
             raise ValueError(f"active_recipe '{self.active_recipe}' not in recipes")
         for side_name in ("upstream", "downstream"):

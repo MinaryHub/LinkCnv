@@ -30,6 +30,24 @@ HAT의 실제 핀 배치에 맞게 UI 프로파일 편집기에서 채널 번호
 - 프로파일 `motors[].regs`: `cmd`(운전 명령 워드), `freq`(주파수 지령), `status`, `out_freq`, `current`, `fault_code`, `current_scale`, `fault_mask`. `cmd_words`: fwd/rev/stop/reset 값. 매뉴얼의 통신 주소표를 그대로 옮긴다.
 - 인버터 자체 파라미터: 운전지령/주파수지령 소스 = 통신(RS485), 통신 타임아웃 시 정지(Loss of communication → Free run/Decel stop) 반드시 설정 — 소프트웨어 워치독의 마지막 안전망.
 
+## 인버터 아날로그 제어 (0~10V / 4~20mA) — 모터 종류 `analog`
+운전·방향은 접점(DO), 속도는 아날로그 신호로 인버터 AI 단자에 지령하고, 필요하면 인버터 AO(출력 주파수·전류)를 읽어 모니터링한다. 예시 프로파일: `profiles/belt_analog_gpio.yaml`(실기), `profiles/belt_analog_sim.yaml`(시뮬).
+
+| 구분 | 장치 (`analog.device` / `feedback[].device`) | 드라이버 | 비고 |
+|---|---|---|---|
+| 출력 | `pwm` — PWM→0~10V(또는 4~20mA) 변환 보드 | gpio | `channel` = BCM 핀, 하드웨어 PWM 핀(12/13/18/19) 권장 |
+| 출력 | `gp8403` — I²C DAC 0~5V/0~10V 2채널 | gpio | `channel` 0/1, 주소 보드 점퍼(예: 0x5F). `device_max`>5 이면 10V 레인지 |
+| 출력 | `mcp4725` — I²C 12bit DAC | gpio | 칩은 0~VDD → 증폭/전류 변환 보드 출력 최대값을 `device_max` 로 |
+| 출력 | `modbus_ao` — 리모트 I/O AO | modbus_tcp/rtu | `channel` = 홀딩 레지스터, `raw_max` = 풀스케일 카운트(4095/10000/27648…) |
+| 입력 | `ads1115` (I²C 16bit) / `mcp3008` (SPI 10bit) | gpio | 10V 신호는 분압해서 입력, ADC 풀스케일에 해당하는 신호값을 `device_max` 로 |
+| 입력 | `modbus_ai` — 리모트 I/O AI | modbus_tcp/rtu | `channel` = 입력 레지스터(FC4) |
+
+- 스케일: 속도 0~100% → `signal` 범위(0-10V, 2-10V, 0-5V, 1-5V, 4-20mA, 0-20mA) 직선 매핑. 정지 시 신호 하한(예: 4mA). `min_speed_pct` 로 운전 중 하한, `invert` 로 역특성. 출력 장치 값 = 신호 / `device_max` (× `raw_max`).
+- 피드백: 신호 → `value_min`~`value_max`(Hz/A/rpm). 4-20mA·2-10V·1-5V 는 하한의 50% 미만이면 단선 경고(`AI_WIRE_<motor>_<quantity>`). 피드백이 없으면 출력 주파수는 지령값으로 추정 표시.
+- 방향 전환은 RUN 접점을 먼저 끈 뒤 DIR 를 바꾸고 다시 RUN (운전 중 접점 전환 방지). 정지·E-Stop·종료 시 RUN OFF + 아날로그 출력 0.
+- 인버터 설정: 주파수 지령 = AI(전압/전류 선택 스위치 확인), 운전 지령 = 단자, AI 게인/바이어스를 신호 범위에 맞춤, AO 출력 항목·스케일 지정. 아날로그 신호선은 실드선, 동력선과 분리.
+- I²C 장치는 `pip install linkcnv[pi]`(smbus2) 필요, `i2cdetect -y 1` 로 주소 확인. 칩 레지스터 구성은 데이터시트/제조사 라이브러리 기준이므로 보드별로 확인.
+
 ## 안전 회로
 E-Stop은 소프트웨어 입력(정지 상태 표시·리셋 요구)과 **별도로** 하드웨어 안전 릴레이로 인버터 전원/STO 입력을 직접 차단해야 한다. 소프트웨어는 보조 수단이며 안전 등급(ISO 13849)을 대체하지 않는다.
 

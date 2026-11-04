@@ -1,0 +1,32 @@
+# Raspberry Pi + VFD with analog control.
+#   RUN / DIR : GPIO relays to the drive's FWD/REV (or RUN + DIR) terminals
+#   speed     : GP8403 I2C DAC 0-10V (ch0) -> drive AI (set the drive to "frequency ref = AI, run = terminals")
+#   feedback  : drive AO (output frequency, 0-10V) -> divider 10V->4.096V -> ADS1115 AIN0
+# Check the DAC/ADC I2C addresses on your boards (i2cdetect -y 1) and the drive's AI/AO scaling.
+version: 1
+module: { id: CNV-01, name: Belt Conveyor (analog VFD), type: belt, length_mm: 1500, width_mm: 500 }
+drivers:
+  - { name: gpio, kind: gpio, params: { pull_up: true, active_high: true } }
+motors:
+  - name: main
+    driver: gpio
+    type: analog
+    max_hz: 60
+    max_rpm: 1750
+    gear_ratio: 30
+    pulley_dia_mm: 100
+    run_do: 5
+    dir_do: 6
+    analog: { device: gp8403, channel: 0, signal: 0-10V, device_max: 10, i2c_bus: 1, i2c_addr: 0x5F, min_speed_pct: 10 }
+    feedback:
+      - { quantity: hz, device: ads1115, channel: 0, signal: 0-10V, device_max: 10, i2c_bus: 1, i2c_addr: 0x48, value_min: 0, value_max: 60 }
+actuators:
+  - { name: stopper, driver: gpio, do: 13, kind: stopper }
+sensors:
+  - { name: in_pe,  driver: gpio, di: 17, role: entry, kind: photo_eye }
+  - { name: out_pe, driver: gpio, di: 27, role: exit, kind: photo_eye }
+  - { name: estop,  driver: gpio, di: 22, role: estop, nc: true, kind: safety }
+  - { name: ovl,    driver: gpio, di: 23, role: overload, nc: true, kind: thermal }
+recipes:
+  default: { speed_pct: 60, direction: fwd, jam_timeout_ms: 18000 }
+active_recipe: default

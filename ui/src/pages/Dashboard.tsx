@@ -120,6 +120,9 @@ export default function Dashboard({ snap }: { snap: Snapshot }) {
               <Stat k={t('출력')} v={`${m.actual_hz.toFixed(1)}Hz`} />
               <Stat k={t('전류')} v={`${m.current_a.toFixed(1)}A`} />
             </div>
+            {m.raw?.ao_signal != null && (
+              <div className="mt-1 text-xs text-zinc-400">{t('아날로그 지령')} <span className="tabular-nums text-emerald-300">{Number(m.raw.ao_signal).toFixed(2)}{m.raw.ao_unit}</span>{m.raw.hz_estimated ? <span className="text-zinc-500"> · Hz {t('추정')}</span> : null}</div>
+            )}
           </div>
         ))}
         {motor == null && <div className="mt-2 text-sm text-zinc-500">{t('모터 없음')}</div>}

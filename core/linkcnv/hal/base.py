@@ -9,7 +9,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 
-from ..config.schema import MotorCfg
+from ..config.schema import AnalogInCfg, AnalogOutCfg, MotorCfg
 
 
 class HalError(Exception):
@@ -68,6 +68,15 @@ class Driver(ABC):
 
     @abstractmethod
     async def motor_status(self, m: MotorCfg) -> MotorStatus: ...
+
+    # analog ------------------------------------------------------------
+    async def write_ao(self, cfg: AnalogOutCfg, fraction: float) -> None:
+        """Set an analog output to `fraction` (0..1) of the device's full scale."""
+        raise HalError(f"{self.name}: analog output '{cfg.device}' not supported by {self.kind}")
+
+    async def read_ai(self, cfg: AnalogInCfg, motor: MotorCfg | None = None) -> float:
+        """Read an analog input as a fraction (0..1) of the device's full scale."""
+        raise HalError(f"{self.name}: analog input '{cfg.device}' not supported by {self.kind}")
 
     # safety ------------------------------------------------------------
     async def all_off(self) -> None:

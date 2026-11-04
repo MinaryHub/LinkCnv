@@ -1,7 +1,7 @@
 /* Guided setup for sensors and motors (profile editor).
    Driven by GET /api/config/presets so roles/motor types live in one place (backend). */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { LintIssue, MotorTypeMeta, Presets, Profile, SensorRoleMeta, Snapshot } from '../api'
+import type { AnalogDeviceMeta, LintIssue, MotorTypeMeta, Presets, Profile, SensorRoleMeta, Snapshot } from '../api'
 import { api } from '../api'
 import { Dot } from '../components'
 import { useI18n } from '../i18n'
@@ -226,7 +226,7 @@ const REG_LABEL: Record<string, string> = {
 }
 const REG_IS_VALUE = new Set(['fault_mask', 'current_scale', 'mode', 'velocity_scale', 'rated_current_a'])
 
-export function MotorSection({ p, up, presets, driverNames }: { p: Profile; up: Up; presets: Presets | null; driverNames: string[] }) {
+export function MotorSection({ p, up, snap, presets, driverNames }: { p: Profile; up: Up; snap: Snapshot; presets: Presets | null; driverNames: string[] }) {
   const { t, lang } = useI18n()
   const [picking, setPicking] = useState(false)
   const types = presets?.motor_types ?? []
@@ -245,6 +245,7 @@ export function MotorSection({ p, up, presets, driverNames }: { p: Profile; up: 
   const applyType = (m: any, mt: MotorTypeMeta) => {
     const keep = { name: m.name, driver: m.driver }
     for (const k of ['run_do', 'dir_do', 'pwm_ch']) delete m[k]
+    m.analog = null; m.feedback = []   // only the 'analog' type keeps these (from its defaults)
     Object.assign(m, structuredClone(mt.defaults), { regs: structuredClone(mt.defaults.regs ?? {}) }, keep, { type: mt.id })
     if (mt.vendors[0]) Object.assign(m, structuredClone(mt.vendors[0].values))
   }
@@ -330,6 +331,18 @@ export function MotorSection({ p, up, presets, driverNames }: { p: Profile; up: 
               </div>
             </F>
 
+            {fields.includes('analog') && (
+              <AnalogOutEditor m={m} presets={presets} driverNames={driverNames} driverKind={driverKind}
+                live={snap.motors.find((x) => x.name === m.name)?.raw}
+                set={(fn) => up((d) => { d.motors[i].analog ??= { device: 'pwm', channel: 18, signal: '0-10V', device_max: 10, raw_max: 4095, min_speed_pct: 0, invert: false }; fn(d.motors[i].analog) })}
+                clear={() => up((d) => { d.motors[i].analog = null })} />
+            )}
+            {fields.includes('feedback') && (
+              <FeedbackEditor m={m} presets={presets} driverNames={driverNames} driverKind={driverKind}
+                live={snap.motors.find((x) => x.name === m.name)}
+                upd={(fn) => up((d) => { d.motors[i].feedback ??= []; fn(d.motors[i].feedback) })} />
+            )}
+
             {/* register map */}
             {fields.includes('regs') && (
               <div className="rounded-lg bg-zinc-900/60 p-2 sm:col-span-3 lg:col-span-6">
@@ -371,7 +384,168 @@ export function MotorSection({ p, up, presets, driverNames }: { p: Profile; up: 
     </Section>
   )
 }
+// ------------------------------------------------------------------ analog
+const SIG: Record<string, [number, number, string]> = {
+  '0-10V': [0, 10, 'V'], '2-10V': [2, 10, 'V'], '0-5V': [0, 5, 'V'], '1-5V': [1, 5, 'V'], '4-20mA': [4, 20, 'mA'], '0-20mA': [0, 20, 'mA'],
+}
+const sigAt = (a: any, pct: number) => {
+  const [lo, hi] = SIG[a.signal] ?? [0, 10]
+  let f = (pct > 0 ? Math.max(a.min_speed_pct ?? 0, Math.min(100, pct)) : 0) / 100
+  if (a.invert) f = 1 - f
+  return lo + (hi - lo) * f
+}
+type DevProps = { m: any; presets: Presets | null; driverNames: string[]; driverKind: (n: string) => string | undefined }
+
+function DeviceFields({ a, set, devices, ownerDriver, driverNames, driverKind, i2cDefault, signals, input }: {
+  a: any; set: (fn: (a: any) => void) => void; devices: AnalogDeviceMeta[]; ownerDriver: string
+  driverNames: string[]; driverKind: (n: string) => string | undefined; i2cDefault: number; signals: string[]; input?: boolean
+}) {
+  const { t } = useI18n()
+  const dev = devices.find((d) => d.id === a.device)
+  const drvName = a.driver ?? ownerDriver
+  const dk = driverKind(drvName)
+  const bad = dev && dk && !dev.drivers.includes(dk)
+  const unit = (SIG[a.signal] ?? [0, 0, 'V'])[2]
+  return (
+    <>
+      <F label="장치" wide hint={dev?.hint}>
+        <select className={`input ${bad ? '!border-red-500' : ''}`} value={a.device} onChange={(e) => {
+          const nd = devices.find((d) => d.id === e.target.value)
+          set((x) => {
+            x.device = e.target.value
+            if (nd) {
+              Object.assign(x, nd.defaults)
+              // put the device on a driver that can host it
+              if (!nd.drivers.includes(driverKind(x.driver ?? ownerDriver) ?? '')) {
+                const host = driverNames.find((n) => nd.drivers.includes(driverKind(n) ?? ''))
+                x.driver = host && host !== ownerDriver ? host : null
+              }
+            }
+          })
+        }}>
+          {devices.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
+        </select>
+      </F>
+      <F label="장치 드라이버" hint={bad ? `⚠ ${dev!.drivers.join('/')} ${t('드라이버 필요')}` : dk}>
+        <select className="input" value={a.driver ?? ''} onChange={(e) => set((x) => { x.driver = e.target.value || null })}>
+          <option value="">{t('(모터 드라이버)')} {ownerDriver}</option>
+          {driverNames.filter((n) => n !== ownerDriver).map((n) => <option key={n}>{n}</option>)}
+        </select>
+      </F>
+      <F label={a.device === 'pwm' ? 'GPIO 핀(BCM)' : a.device?.startsWith('modbus') ? '레지스터 주소' : '채널'}>
+        {a.device?.startsWith('modbus')
+          ? <HexInput addr v={a.channel} onChange={(v) => set((x) => { x.channel = v ?? 0 })} />
+          : <Num v={a.channel} onChange={(v) => set((x) => { x.channel = v ?? 0 })} />}
+      </F>
+      <F label="신호 범위">
+        <select className="input" value={a.signal} onChange={(e) => set((x) => {
+          x.signal = e.target.value
+          const [, hi, u] = SIG[e.target.value]
+          if (hi > x.device_max || (u === 'mA') !== ((SIG[a.signal] ?? [0, 0, 'V'])[2] === 'mA')) x.device_max = hi
+        })}>
+          {signals.map((s) => <option key={s}>{s}</option>)}
+        </select>
+      </F>
+      <F label={`${t(input ? '풀스케일 입력' : '장치 최대 출력')}(${unit})`} hint={input ? 'ADC 풀스케일로 읽히는 신호값 (분압 전)' : '풀스케일(100%)일 때 장치가 내는 값'}>
+        <Num v={a.device_max} step={0.1} onChange={(v) => set((x) => { x.device_max = v ?? 10 })} />
+      </F>
+      {a.device?.startsWith('modbus') && (
+        <>
+          <F label="풀스케일 카운트" hint="모듈 매뉴얼: 4095 / 10000 / 27648 등"><Num v={a.raw_max} onChange={(v) => set((x) => { x.raw_max = v ?? 4095 })} /></F>
+          <F label="Unit ID" hint="비우면 드라이버 io_unit"><Num v={a.unit} onChange={(v) => set((x) => { x.unit = v })} /></F>
+        </>
+      )}
+      {['mcp4725', 'gp8403', 'ads1115'].includes(a.device) && (
+        <>
+          <F label="I²C 버스"><Num v={a.i2c_bus ?? 1} onChange={(v) => set((x) => { x.i2c_bus = v ?? 1 })} /></F>
+          <F label="I²C 주소"><HexInput v={a.i2c_addr ?? i2cDefault} onChange={(v) => set((x) => { x.i2c_addr = v ?? i2cDefault })} /></F>
+        </>
+      )}
+      {a.device === 'mcp3008' && <F label="SPI CE"><Num v={a.unit ?? 0} onChange={(v) => set((x) => { x.unit = v })} /></F>}
+    </>
+  )
+}
+
+function AnalogOutEditor({ m, presets, driverNames, driverKind, live, set, clear }: DevProps & {
+  live?: Record<string, any>; set: (fn: (a: any) => void) => void; clear: () => void
+}) {
+  const { t } = useI18n()
+  const a = m.analog
+  if (!a) {
+    return (
+      <div className="sm:col-span-3 lg:col-span-6">
+        <button type="button" className="btn btn-ghost !py-1.5 !text-sm" onClick={() => set(() => {})}>+ {t('아날로그 속도 지령 추가')}</button>
+      </div>
+    )
+  }
+  const unit = (SIG[a.signal] ?? [0, 0, 'V'])[2]
+  const fmt = (v: number) => `${v.toFixed(unit === 'mA' ? 1 : 2)}${unit}`
+  return (
+    <div className="rounded-lg bg-zinc-900/60 p-2 sm:col-span-3 lg:col-span-6">
+      <div className="mb-1 flex flex-wrap items-center gap-3">
+        <span className="label">{t('아날로그 속도 지령 (인버터 AI 단자)')}</span>
+        {live?.ao_signal != null && (
+          <span className="rounded bg-emerald-900/50 px-2 py-0.5 text-xs text-emerald-300">{t('현재 출력')} {Number(live.ao_signal).toFixed(2)}{live.ao_unit} · {(Number(live.ao_fraction) * 100).toFixed(1)}%FS</span>
+        )}
+        <button type="button" className="ml-auto text-xs text-zinc-500 hover:text-red-300" onClick={clear}>{t('제거')}</button>
+      </div>
+      <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
+        <DeviceFields a={a} set={set} devices={presets?.analog.out_devices ?? []} ownerDriver={m.driver}
+          driverNames={driverNames} driverKind={driverKind} i2cDefault={0x60} signals={presets?.analog.signals ?? Object.keys(SIG)} />
+        <F label="최소 속도(%)" hint="운전 중 하한 (인버터 최저 주파수)"><Num v={a.min_speed_pct} min={0} max={100} onChange={(v) => set((x) => { x.min_speed_pct = v ?? 0 })} /></F>
+        <F label="반전"><Check v={a.invert} onChange={(v) => set((x) => { x.invert = v })} label="100% = 신호 최소" /></F>
+        <div className="flex items-end text-xs text-zinc-400 sm:col-span-3 lg:col-span-4">
+          {t('정지')} → {fmt(sigAt(a, 0))} · 50% → {fmt(sigAt(a, 50))} · 100% → {fmt(sigAt(a, 100))}
+          {a.device_max ? <> · 100% = {(sigAt(a, 100) / a.device_max * 100).toFixed(0)}%FS</> : null}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function FeedbackEditor({ m, presets, driverNames, driverKind, live, upd }: DevProps & {
+  live?: Snapshot['motors'][number]; upd: (fn: (fb: any[]) => void) => void
+}) {
+  const { t } = useI18n()
+  const fbs: any[] = m.feedback ?? []
+  const Q: Record<string, string> = { hz: '출력 주파수(Hz)', current_a: '출력 전류(A)', rpm: '회전수(rpm)' }
+  const add = () => upd((fb) => {
+    const q = fbs.some((f) => f.quantity === 'hz') ? 'current_a' : 'hz'
+    const dev = (presets?.analog.in_devices ?? []).find((d) => d.drivers.includes(driverKind(m.driver) ?? '')) ?? presets?.analog.in_devices[0]
+    fb.push({ quantity: q, device: dev?.id ?? 'modbus_ai', ...(dev?.defaults ?? {}), signal: '0-10V', value_min: 0, value_max: q === 'hz' ? m.max_hz ?? 60 : 10 })
+  })
+  const liveVal = (q: string) => (q === 'hz' ? live?.actual_hz : q === 'current_a' ? live?.current_a : live?.raw?.rpm)
+  return (
+    <div className="rounded-lg bg-zinc-900/60 p-2 sm:col-span-3 lg:col-span-6">
+      <div className="mb-1 flex items-center gap-3">
+        <span className="label">{t('아날로그 피드백 (인버터 AO → 모니터링)')}</span>
+        <button type="button" className="ml-auto rounded px-2 py-0.5 text-xs text-zinc-300 hover:bg-zinc-800" onClick={add}>+ {t('추가')}</button>
+      </div>
+      {!fbs.length && <div className="text-xs text-zinc-500">{t('없음 — 출력 주파수는 지령값으로 추정 표시됩니다.')}</div>}
+      {fbs.map((f, k) => {
+        const set = (fn: (a: any) => void) => upd((fb) => fn(fb[k]))
+        const v = liveVal(f.quantity)
+        return (
+          <div key={k} className="relative mb-2 grid gap-2 rounded-md border border-zinc-800 p-2 pr-8 sm:grid-cols-3 lg:grid-cols-6">
+            <button type="button" className="absolute right-1 top-1 rounded px-1.5 text-zinc-500 hover:text-red-300" onClick={() => upd((fb) => fb.splice(k, 1))}>✕</button>
+            <F label="측정 항목" hint={v != null ? `${t('현재')} ${Number(v).toFixed(1)}` : undefined}>
+              <select className="input" value={f.quantity} onChange={(e) => set((x) => { x.quantity = e.target.value })}>
+                {Object.entries(Q).map(([id, l]) => <option key={id} value={id}>{t(l)}</option>)}
+              </select>
+            </F>
+            <DeviceFields a={f} set={set} devices={presets?.analog.in_devices ?? []} ownerDriver={m.driver}
+              driverNames={driverNames} driverKind={driverKind} i2cDefault={0x48} signals={presets?.analog.signals ?? Object.keys(SIG)} input />
+            <F label="신호 최소일 때 값"><Num v={f.value_min} step={0.1} onChange={(v) => set((x) => { x.value_min = v ?? 0 })} /></F>
+            <F label="신호 최대일 때 값"><Num v={f.value_max} step={0.1} onChange={(v) => set((x) => { x.value_max = v ?? 0 })} /></F>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
 function inferType(driverKind: string | undefined, m: any): string | undefined {
+  if (m.analog) return 'analog'
   switch (driverKind) {
     case 'sim': return 'sim'
     case 'gpio': return m.pwm_ch != null ? 'gpio_pwm' : 'gpio_relay'

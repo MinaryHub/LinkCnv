@@ -22,6 +22,7 @@ UI(React) ── HTTP/WS ── linkcnv-core(FastAPI, 제어루프) ── HAL �
 - **상위/로봇 연계(Phase 3)**: Modbus TCP 서버(PLC용 코일/레지스터 맵, 기본 :5020), 로봇 픽/플레이스 게이트웨이(`robot/request`·`done`·`place`, REST 동등 API), 라인 뷰(브로커의 모든 모듈을 체인으로 정렬)와 라인 일괄 운전/정지/리셋, 순차 플릿 OTA
 - **확장(Phase 4)**: CANopen(CiA 402/401)·EtherCAT(CoE, pysoem) 드라이버, OPC UA 서버(asyncua, 변수+Start/Stop/Reset 메서드), 역할 기반 접근제어(PIN → viewer/operator/admin, 기본 비활성), UI 다국어(한국어/English), 진단·예지(모터 전류/속도 트렌드, 베이스라인 z-score 이상 감지 → `PREDICTIVE_*` 경고)
 - **쉬운 설정**: 센서는 역할 버튼(입구/출구/중간/E-Stop/과부하…)이나 "추천 센서 세트"로 추가 — NC·디바운스·센서 종류·설치 위치 기본값 자동, 채널 자동 배정, 실시간 값 표시. 모터는 종류(인버터/BLDC/릴레이/PWM/MDR 모터롤러/서보 CiA402/시뮬)를 고르면 필요한 칸만 표시하고 제조사 예시 레지스터 맵 적용, 감속비·풀리 지름으로 이송 속도(m/min) 계산. 저장 전 "설정 점검"(E-Stop NO 배선, 채널 중복, 레지스터 누락 등)
+- **모터 아날로그 제어**: 인버터 AI 로 0~10V / 2~10V / 0~5V / 1~5V / 4~20mA / 0~20mA 속도 지령(PWM→0~10V 보드, I²C DAC GP8403·MCP4725, Modbus 리모트 I/O AO), 최소 속도·반전, 인버터 AO 피드백(ADS1115·MCP3008·Modbus AI → Hz/A/rpm, 4~20mA 단선 경고). [하드웨어 문서](docs/hardware.md)
 - **3D 시뮬레이션**(`3D 시뮬` 탭, three.js): 벨트/롤러·센서 빔·스토퍼·경광등·E-Stop 를 실시간 표시, 벨트를 클릭해 크기별 가상 물품 올리기/제거, 자동 투입, 축적·잼·고장 재현. 실기 프로파일에서는 디지털 트윈(센서·모터 상태)으로 동작
 - OTA: Docker 이미지 태그 전환, ed25519 서명 매니페스트, 헬스체크 실패 시 자동 롤백, 전원 차단 복구
 

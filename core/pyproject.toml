@@ -16,7 +16,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-pi = ["gpiozero>=2.0", "lgpio>=0.2"]
+pi = ["gpiozero>=2.0", "lgpio>=0.2", "smbus2>=0.4"]
 can = ["canopen>=2.3", "python-can>=4.3"]
 ethercat = ["pysoem>=1.1"]
 dev = ["pytest>=8", "pytest-asyncio>=0.23", "httpx>=0.27", "ruff>=0.5"]

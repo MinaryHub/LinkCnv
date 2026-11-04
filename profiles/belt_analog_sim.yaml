@@ -1,0 +1,30 @@
+# Belt conveyor driven by a VFD with an analog speed reference (simulation).
+# RUN/DIR via contacts, speed via 4-20mA, output frequency read back from the drive's AO (0-10V).
+version: 1
+module: { id: CNV-AN, name: Belt Conveyor (analog sim), type: belt, length_mm: 1500, width_mm: 500 }
+drivers:
+  - { name: sim, kind: sim, params: { mm_per_s: 600 } }
+motors:
+  - name: main
+    driver: sim
+    type: analog
+    max_hz: 60
+    max_rpm: 1750
+    gear_ratio: 15
+    pulley_dia_mm: 100
+    run_do: 10
+    dir_do: 11
+    analog: { device: sim, channel: 0, signal: 4-20mA, device_max: 20, min_speed_pct: 10 }
+    feedback:
+      - { quantity: hz, device: sim, channel: 0, signal: 0-10V, device_max: 10, value_min: 0, value_max: 60 }
+      - { quantity: current_a, device: sim, channel: 1, signal: 0-10V, device_max: 10, value_min: 0, value_max: 10 }
+actuators:
+  - { name: stopper, driver: sim, do: 5, kind: stopper }
+sensors:
+  - { name: in_pe,  driver: sim, di: 17, role: entry, kind: photo_eye }
+  - { name: out_pe, driver: sim, di: 27, role: exit, kind: photo_eye }
+  - { name: estop,  driver: sim, di: 22, role: estop, nc: true, kind: safety }
+recipes:
+  default: { speed_pct: 60, direction: fwd, jam_timeout_ms: 8000 }
+  slow:    { speed_pct: 25, direction: fwd, jam_timeout_ms: 15000 }
+active_recipe: default

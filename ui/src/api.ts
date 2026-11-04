@@ -5,7 +5,7 @@ export type Snapshot = {
   recipe_cfg: Record<string, unknown>
   sensors: { name: string; role: string; kind: string | null; di: number; driver: string; position_mm: number | null; value: boolean | null }[]
   outputs: { name: string; kind: string; value: boolean }[]
-  motors: { name: string; type: string | null; surface_mm_s: number | null; running: boolean; direction: string; speed_pct: number; actual_hz: number; current_a: number; fault: boolean; fault_code: number }[]
+  motors: { name: string; type: string | null; surface_mm_s: number | null; running: boolean; direction: string; speed_pct: number; actual_hz: number; current_a: number; fault: boolean; fault_code: number; raw: Record<string, any> }[]
   alarms: Alarm[]
   counts: { in: number; out: number; jams: number }
   items_in_transit: number
@@ -44,9 +44,11 @@ export type MotorTypeMeta = {
   id: string; label: string; label_en: string; desc: string; drivers: string[]; fields: string[]; reg_keys: string[]
   defaults: Record<string, any>; vendors: { id: string; label: string; values: Record<string, any> }[]
 }
+export type AnalogDeviceMeta = { id: string; label: string; drivers: string[]; defaults: Record<string, any>; hint: string }
 export type Presets = {
   sensor_roles: SensorRoleMeta[]; sensor_kinds: { id: string; label: string; label_en: string }[]
   sensor_sets: Record<string, { name: string; role: string }[]>; motor_types: MotorTypeMeta[]
+  analog: { out_devices: AnalogDeviceMeta[]; in_devices: AnalogDeviceMeta[]; signals: string[] }
 }
 
 let _token: string | null = null

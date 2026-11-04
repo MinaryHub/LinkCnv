@@ -23,7 +23,8 @@ from __future__ import annotations
 import random
 import time
 
-from ..config.schema import MotorCfg
+from ..config.schema import AnalogInCfg, AnalogOutCfg, MotorCfg
+from . import analog as A
 from .base import Driver, MotorStatus
 
 # size presets for virtual items: (length, width, height mm, weight kg, colour)
@@ -43,6 +44,7 @@ class SimDriver(Driver):
         super().__init__(name, params)
         self.di: dict[int, bool] = {}
         self.do: dict[int, bool] = {}
+        self.ao: dict[int, float] = {}         # analog outputs (fraction of full scale)
         self.motors: dict[str, MotorStatus] = {}
         # physics
         self.length_mm: float = float(params.get("length_mm", 1000))
@@ -109,11 +111,29 @@ class SimDriver(Driver):
     async def all_off(self) -> None:
         for k in list(self.do):
             self.do[k] = False
+        for k in list(self.ao):
+            self.ao[k] = 0.0
         for st in self.motors.values():
             st.running = False
             st.speed_pct = 0
             st.actual_hz = 0
             st.current_a = 0
+
+    # ---- analog: outputs are recorded, inputs mirror the simulated motor ----
+    async def write_ao(self, cfg: AnalogOutCfg, fraction: float) -> None:
+        self.ao[cfg.channel] = round(max(0.0, min(1.0, fraction)), 4)
+
+    async def read_ai(self, cfg: AnalogInCfg, motor: MotorCfg | None = None) -> float:
+        st = self.motors.get(motor.name) if motor else next(iter(self.motors.values()), None)
+        if st is None:
+            return A.value_to_fraction(cfg, cfg.value_min)
+        if cfg.quantity == "current_a":
+            v = st.current_a
+        elif cfg.quantity == "rpm":
+            v = (motor.max_rpm if motor else 1750) * st.speed_pct / 100 if st.running else 0.0
+        else:
+            v = st.actual_hz
+        return A.value_to_fraction(cfg, v)
 
     def _current(self, st: MotorStatus) -> float:
         if not st.running:
@@ -286,6 +306,7 @@ class SimDriver(Driver):
             "mm_per_s": self.mm_per_s_at_100,
             "released": len(self.released),
             "forced_di": dict(self.forced_di),
+            "ao": dict(self.ao),
             "stopper": self._stopper_on(),
             "auto_feed_ms": self.auto_feed_ms,
             "auto_feed_size": self.auto_feed_size,

@@ -106,7 +106,7 @@ export default function Sim3D({ snap }: { snap: Snapshot }) {
           </div>
           {m && (
             <div className="text-xs text-zinc-400">
-              {m.name}: {m.running ? `${m.direction === 'rev' ? 'REV' : 'FWD'} ${m.speed_pct.toFixed(0)}%` : 'STOP'} · {m.current_a.toFixed(2)}A
+              {m.name}: {m.running ? `${m.direction === 'rev' ? 'REV' : 'FWD'} ${m.speed_pct.toFixed(0)}%` : 'STOP'} · {m.current_a.toFixed(2)}A{m.raw?.ao_signal != null && <> · AO {Number(m.raw.ao_signal).toFixed(2)}{m.raw.ao_unit}</>}
               {sim && <> · {t('적재')} {load.toFixed(1)}kg · {((sim.mm_per_s * (m.running ? m.speed_pct : 0)) / 100 * 0.06).toFixed(1)} m/min</>}
             </div>
           )}

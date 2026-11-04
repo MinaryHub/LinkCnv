@@ -79,7 +79,7 @@ export default function ProfilePage({ snap }: { snap: Snapshot }) {
             ))}
           </Section>
 
-          <MotorSection p={p} up={up} presets={presets} driverNames={driverNames} />
+          <MotorSection p={p} up={up} snap={snap} presets={presets} driverNames={driverNames} />
 
           <SensorSection p={p} up={up} snap={snap} presets={presets} driverNames={driverNames} />
 

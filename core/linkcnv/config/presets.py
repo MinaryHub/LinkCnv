@@ -99,6 +99,19 @@ MOTOR_TYPES: list[dict[str, Any]] = [
         ],
     },
     {
+        "id": "analog", "label": "인버터 아날로그 제어 (0~10V / 4~20mA)", "label_en": "VFD analog reference (0-10V / 4-20mA)",
+        "desc": "운전·방향은 접점(DO)으로, 속도는 아날로그 신호로 인버터 AI 단자에 지령. 출력: PWM→0~10V 보드, I²C DAC(MCP4725/GP8403), Modbus 리모트 I/O AO. 인버터 AO(출력 주파수/전류)를 피드백으로 읽을 수 있습니다.",
+        "drivers": ["gpio", "modbus_tcp", "modbus_rtu", "sim"],
+        "fields": ["run_do", "dir_do", "max_hz", "max_rpm", "analog", "feedback"],
+        "reg_keys": [],
+        "defaults": {"max_hz": 60, "max_rpm": 1750, "reversible": True, "gear_ratio": 30, "pulley_dia_mm": 100,
+                     "accel_ms": 1000, "decel_ms": 1000,
+                     "analog": {"device": "pwm", "channel": 18, "signal": "0-10V", "device_max": 10.0,
+                                "raw_max": 4095, "min_speed_pct": 0, "invert": False},
+                     "feedback": []},
+        "vendors": [],
+    },
+    {
         "id": "bldc", "label": "BLDC 모터 + 드라이버", "label_en": "BLDC motor + driver",
         "desc": "소형·고효율 컨베이어. Modbus로 속도(rpm) 지령 — max_hz 칸을 최대 rpm, freq_scale=1 로 사용합니다.",
         "drivers": ["modbus_rtu", "modbus_tcp"],
@@ -164,10 +177,43 @@ MOTOR_TYPES: list[dict[str, Any]] = [
 _MOTOR_BY_ID = {m["id"]: m for m in MOTOR_TYPES}
 
 
+# analog output / input devices: which driver kinds can host them + sensible defaults
+ANALOG_OUT_DEVICES: list[dict[str, Any]] = [
+    {"id": "pwm", "label": "PWM → 0~10V 변환 보드 (GPIO)", "drivers": ["gpio"],
+     "defaults": {"channel": 18, "device_max": 10.0, "raw_max": 4095},
+     "hint": "channel = BCM 핀. 하드웨어 PWM 핀(12/13/18/19) 권장. device_max = 변환 보드 최대 출력(V 또는 mA)."},
+    {"id": "gp8403", "label": "GP8403 I²C DAC 0~10V 2채널 (GPIO/I²C)", "drivers": ["gpio"],
+     "defaults": {"channel": 0, "device_max": 10.0, "raw_max": 4095, "i2c_bus": 1, "i2c_addr": 0x5F},
+     "hint": "channel 0/1, I²C 주소는 보드 점퍼 확인(DFRobot 기본 0x5F). device_max 10 → 0~10V 레인지, 5 이하 → 0~5V."},
+    {"id": "mcp4725", "label": "MCP4725 I²C DAC (+ 신호변환 보드)", "drivers": ["gpio"],
+     "defaults": {"channel": 0, "device_max": 10.0, "raw_max": 4095, "i2c_bus": 1, "i2c_addr": 0x60},
+     "hint": "칩 자체는 0~VDD. 0~10V/4~20mA 는 증폭·변환 보드 출력 최대값을 device_max 로."},
+    {"id": "modbus_ao", "label": "Modbus 리모트 I/O 아날로그 출력(AO)", "drivers": ["modbus_tcp", "modbus_rtu"],
+     "defaults": {"channel": 0, "device_max": 10.0, "raw_max": 4095},
+     "hint": "channel = AO 홀딩 레지스터 주소, raw_max = 풀스케일 값(모듈 매뉴얼: 4095/10000/27648 등)."},
+    {"id": "sim", "label": "시뮬레이션", "drivers": ["sim"], "defaults": {"channel": 0, "device_max": 10.0}, "hint": ""},
+]
+ANALOG_IN_DEVICES: list[dict[str, Any]] = [
+    {"id": "modbus_ai", "label": "Modbus 리모트 I/O 아날로그 입력(AI)", "drivers": ["modbus_tcp", "modbus_rtu"],
+     "defaults": {"channel": 0, "device_max": 10.0, "raw_max": 4095},
+     "hint": "channel = AI 입력 레지스터 주소(FC4), raw_max = 풀스케일 값."},
+    {"id": "ads1115", "label": "ADS1115 I²C ADC (분압 필요)", "drivers": ["gpio"],
+     "defaults": {"channel": 0, "device_max": 10.0, "i2c_bus": 1, "i2c_addr": 0x48},
+     "hint": "ADC 풀스케일 4.096V. 0~10V 는 분압해서 입력하고, ADC 풀스케일에 해당하는 신호값을 device_max 로."},
+    {"id": "mcp3008", "label": "MCP3008 SPI ADC (분압 필요)", "drivers": ["gpio"],
+     "defaults": {"channel": 0, "device_max": 10.0},
+     "hint": "Vref 풀스케일에 해당하는 신호값을 device_max 로. unit = SPI CE 번호(0/1)."},
+    {"id": "sim", "label": "시뮬레이션", "drivers": ["sim"], "defaults": {"channel": 0, "device_max": 10.0}, "hint": ""},
+]
+ANALOG_SIGNALS = ["0-10V", "2-10V", "0-5V", "1-5V", "4-20mA", "0-20mA"]
+
+
 def catalogue() -> dict:
     return {"sensor_roles": SENSOR_ROLES, "sensor_kinds": SENSOR_KINDS,
             "sensor_sets": {k: [{"name": n, "role": r} for n, r in v] for k, v in SENSOR_SETS.items()},
-            "motor_types": MOTOR_TYPES}
+            "motor_types": MOTOR_TYPES,
+            "analog": {"out_devices": ANALOG_OUT_DEVICES, "in_devices": ANALOG_IN_DEVICES,
+                       "signals": ANALOG_SIGNALS}}
 
 
 # --------------------------------------------------------------------- lint
@@ -249,13 +295,15 @@ def lint_profile(raw: dict | Profile) -> list[dict]:
                               f"(현재 {dk})."))
         if dk == "gpio" and m.run_do is None:
             out.append(_issue("error", f"motors.{i}.run_do", f"{m.name}: GPIO 모터는 운전 DO(run_do)가 필요합니다."))
-        if dk in ("modbus_rtu", "modbus_tcp") and m.type not in ("gpio_relay", "mdr"):
+        if dk in ("modbus_rtu", "modbus_tcp") and m.type not in ("gpio_relay", "mdr", "analog") \
+                and m.analog is None:
             for k in ("cmd", "freq"):
                 if k not in m.regs:
                     out.append(_issue("error", f"motors.{i}.regs",
                                       f"{m.name}: Modbus 레지스터 '{k}' 주소가 필요합니다."))
             if "stop" not in m.cmd_words or "fwd" not in m.cmd_words:
                 out.append(_issue("error", f"motors.{i}.cmd_words", f"{m.name}: 명령 워드 fwd/stop 이 필요합니다."))
+        out.extend(_lint_analog(i, m, kinds))
         if p.recipe.direction == "rev" and not m.reversible:
             out.append(_issue("warning", f"motors.{i}.reversible",
                               f"{m.name}: 비가역 모터인데 활성 레시피가 역방향입니다."))
@@ -270,4 +318,39 @@ def lint_profile(raw: dict | Profile) -> list[dict]:
                     out.append(_issue("warning", "recipes",
                                       f"잼 타임아웃 {r.jam_timeout_ms}ms 가 예상 이송시간 {travel_ms:.0f}ms 에 "
                                       f"비해 짧습니다 (권장 ≥ {travel_ms * 2:.0f}ms)."))
+    return out
+
+
+def _lint_analog(i: int, m, kinds: dict[str, str]) -> list[dict]:
+    from ..hal.analog import SIGNALS
+    out: list[dict] = []
+    if m.type == "analog" and m.analog is None:
+        out.append(_issue("error", f"motors.{i}.analog", f"{m.name}: 아날로그 출력 설정이 필요합니다."))
+    for label, cfg, devs in ([("출력", m.analog, ANALOG_OUT_DEVICES)] if m.analog else []) + \
+            [("피드백", fb, ANALOG_IN_DEVICES) for fb in m.feedback]:
+        dname = cfg.driver or m.driver
+        dk = kinds.get(dname)
+        meta = next((d for d in devs if d["id"] == cfg.device), None)
+        if meta and dk and dk not in meta["drivers"]:
+            out.append(_issue("error", f"motors.{i}.analog",
+                              f"{m.name}: 아날로그 {label} '{cfg.device}' 는 {'/'.join(meta['drivers'])} "
+                              f"드라이버에서만 동작합니다 (현재 {dname}={dk})."))
+        lo, hi, unit = SIGNALS[cfg.signal]
+        if hi > cfg.device_max + 1e-9:
+            out.append(_issue("error", f"motors.{i}.analog",
+                              f"{m.name}: {label} 신호 {cfg.signal} 최대 {hi}{unit} 가 장치 최대 "
+                              f"{cfg.device_max} 보다 큽니다."))
+        if cfg.device == "pwm" and unit == "mA":
+            out.append(_issue("info", f"motors.{i}.analog",
+                              f"{m.name}: PWM 으로 {cfg.signal} 를 내려면 PWM→전류 변환 보드가 필요합니다."))
+    if m.analog is not None:
+        if m.run_do is None:
+            out.append(_issue("error", f"motors.{i}.run_do",
+                              f"{m.name}: 아날로그 제어는 인버터 운전 접점(run_do)이 필요합니다."))
+        if m.reversible and m.dir_do is None:
+            out.append(_issue("warning", f"motors.{i}.dir_do",
+                              f"{m.name}: 가역 모터인데 방향 접점(dir_do)이 없습니다 - 역방향 지령이 무시됩니다."))
+        if m.analog.device == "pwm" and m.pwm_ch is not None:
+            out.append(_issue("warning", f"motors.{i}.pwm_ch",
+                              f"{m.name}: pwm_ch 와 analog 출력이 함께 설정됨 - analog 가 사용됩니다."))
     return out

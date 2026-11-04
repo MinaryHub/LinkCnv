@@ -110,6 +110,16 @@ const EN: Record<string, string> = {
   '벨트를 클릭하면 물품을 올립니다 (빨간 미리보기 = 자리 없음)': 'Click the belt to place an item (red preview = no room)',
   '제거할 물품을 클릭하세요': 'Click an item to remove it', '드래그: 회전 · 휠: 확대 · 우클릭 드래그: 이동': 'Drag: orbit · wheel: zoom · right-drag: pan',
   '물품 ID (비우면 자동, 캐리어 ID로 전달)': 'Item id (blank = auto; used as carrier id)',
+  '아날로그 속도 지령 (인버터 AI 단자)': 'Analog speed reference (drive AI)', '아날로그 속도 지령 추가': 'Add analog speed reference',
+  '현재 출력': 'Output now', '장치': 'Device', '장치 드라이버': 'Device driver', '(모터 드라이버)': '(motor driver)',
+  '드라이버 필요': 'driver required', 'GPIO 핀(BCM)': 'GPIO pin (BCM)', '레지스터 주소': 'Register address',
+  '신호 범위': 'Signal range', '풀스케일(100%)일 때 장치가 내는 값': 'Device output at full scale', '풀스케일 카운트': 'Full-scale counts',
+  'I²C 버스': 'I²C bus', 'I²C 주소': 'I²C address', '최소 속도(%)': 'Min speed (%)', '운전 중 하한 (인버터 최저 주파수)': 'Lower limit while running',
+  '반전': 'Invert', '100% = 신호 최소': '100% = signal min', '아날로그 피드백 (인버터 AO → 모니터링)': 'Analog feedback (drive AO → monitoring)',
+  '없음 — 출력 주파수는 지령값으로 추정 표시됩니다.': 'None — output Hz is shown as an estimate from the command.',
+  '측정 항목': 'Quantity', '출력 주파수(Hz)': 'Output frequency (Hz)', '출력 전류(A)': 'Output current (A)', '회전수(rpm)': 'Speed (rpm)',
+  '신호 최소일 때 값': 'Value at signal min', '신호 최대일 때 값': 'Value at signal max', '현재': 'now', '아날로그 지령': 'Analog ref', '추정': 'estimated', '풀스케일 입력': 'Full-scale input', '장치 최대 출력': 'Device max output',
+  'ADC 풀스케일로 읽히는 신호값 (분압 전)': 'Signal level read as ADC full scale (before divider)',
 }
 
 type Lang = 'ko' | 'en'
