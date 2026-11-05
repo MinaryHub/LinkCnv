@@ -86,6 +86,11 @@ class SimDriver(Driver):
         self._update_sensors()
         return item
 
+    def clear_items(self) -> None:
+        """Remove every item from the belt (operator reset)."""
+        self.items.clear()
+        self._update_sensors()
+
     def force_di(self, ch: int, value: bool | None) -> None:
         if value is None:
             self.forced_di.pop(ch, None)

@@ -37,6 +37,7 @@ const EN: Record<string, string> = {
   // conveyor types
   '벨트': 'Belt', '롤러': 'Roller', '체인': 'Chain', '틸트 트레이': 'Tilt tray', '분기': 'Divert', '리프트': 'Lift',
   '사용자 정의': 'Custom', '분기 암': 'Diverter arm', '직진': 'Straight', '리프트 상승': 'Lift up', '리프트 하강': 'Lift down',
+  '알람 해제 + 컨베이어 위 물품 모두 제거': 'Clear alarms + remove all items from the conveyor',
   // redesign
   '운전 제어': 'Operation', '입출력': 'I/O', '시뮬레이션': 'Simulation', '물품 투입': 'Inject item',
   '변경됨': 'Modified', '추가': 'Add', '수동 모드 — 조그와 출력을 직접 조작합니다.': 'Manual mode — jog the motor and drive outputs directly.',

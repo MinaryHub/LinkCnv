@@ -181,6 +181,11 @@ class Controller:
                         pass
             self.alarms.clear_all()
             self.hal_errors = 0
+            # reset also clears the belt: tracked items/carriers/zones, and simulated items
+            self.seq.reset()
+            for d in self.drivers.values():
+                if isinstance(d, SimDriver):
+                    d.clear_items()
             if self.sm.state in (State.jam, State.fault, State.estop):
                 self.sm.fire(Event.reset)
             elif self.sm.state == State.init:

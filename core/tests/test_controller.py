@@ -103,3 +103,17 @@ async def test_manual_jog_and_output(ctl):
     assert await wait_for(lambda: not ctl.motors["main"].running)
     await ctl.send("auto")
     assert ctl.sm.state == State.idle
+
+
+async def test_reset_clears_items(ctl):
+    await ctl.send("start")
+    await ctl.send("sim", op="inject", id="R1")
+    await ctl.send("sim", op="inject", id="R2")
+    assert await wait_for(lambda: ctl.seq.counts["in"] >= 1)
+    await ctl.send("stop")
+    await ctl.send("reset")
+    snap = ctl.snapshot()
+    assert snap["sim"]["items"] == []
+    assert snap["items_in_transit"] == 0 and snap["carriers"] == []
+    assert await wait_for(lambda: not ctl.sensors["in_pe"])
+    assert snap["counts"]["in"] >= 1          # statistics are kept

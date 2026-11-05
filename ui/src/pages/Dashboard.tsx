@@ -62,7 +62,7 @@ function ControlCard({ snap }: { snap: Snapshot }) {
       <div className="mt-2 grid grid-cols-2 gap-2">
         <button className="btn btn-lg btn-primary" disabled={busy || s !== 'idle'} onClick={() => run(() => api.control('start'))}><Icon name="play" size={20} />{t('운전')}</button>
         <button className="btn btn-lg btn-ghost" disabled={busy || s !== 'running'} onClick={() => run(() => api.control('stop'))}><Icon name="stop" size={20} />{t('정지')}</button>
-        <button className="btn btn-lg btn-warn" disabled={busy || !['jam', 'fault', 'estop', 'init'].includes(s)} onClick={() => run(() => api.control('reset'))}><Icon name="reset" size={20} />{t('리셋')}</button>
+        <button className="btn btn-lg btn-warn" disabled={busy || !['jam', 'fault', 'estop', 'init', 'idle'].includes(s)} title={t('알람 해제 + 컨베이어 위 물품 모두 제거')} onClick={() => run(() => api.control('reset'))}><Icon name="reset" size={20} />{t('리셋')}</button>
         <button className="btn btn-lg btn-ghost" disabled={busy || s !== 'running'} onClick={() => run(() => api.control('release'))}><Icon name="release" size={20} />{t('방출')}</button>
       </div>
     </Card>
