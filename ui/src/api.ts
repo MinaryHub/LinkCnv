@@ -84,7 +84,7 @@ export const api = {
   lint: (p: Profile) => req<{ ok: boolean; issues: LintIssue[] }>('POST', '/api/config/profile/lint', p),
   sim: (b: Record<string, unknown>) => req('POST', '/api/sim', b),
   login: (pin: string) => req<{ token: string; role: string }>('POST', '/api/auth/login', { pin }),
-  me: () => req<{ role: string; enabled: boolean }>('GET', '/api/auth/me'),
+  me: () => req<{ role: string; enabled: boolean; perms: string[] }>('GET', '/api/auth/me'),
   metrics: (motor: string, minutes = 30) => req<MetricsResp>('GET', `/api/metrics/${motor}?minutes=${minutes}`),
   line: () => req<LineSnap>('GET', '/api/line'),
   lineCmd: (action: string, targets?: string[]) => req('POST', `/api/line/${action}`, { targets }),

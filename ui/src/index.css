@@ -12,3 +12,9 @@ body { font-family: ui-sans-serif, system-ui, -apple-system, "Noto Sans KR", san
 .card { @apply rounded-2xl bg-zinc-900 border border-zinc-800 p-4; }
 .label { @apply text-xs uppercase tracking-wider text-zinc-400; }
 .input { @apply w-full rounded-lg bg-zinc-800 border border-zinc-700 px-3 py-2 text-sm focus:outline-none focus:border-emerald-500; }
+
+/* <Perm> wraps controls in a <fieldset>; let it vanish from layout when asked */
+fieldset.contents-fieldset { display: contents; }
+/* compact forms (3D inspector): collapse the responsive grids to 2 columns */
+.compact [class*="grid-cols-"] { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+.compact [class*="col-span-"] { grid-column: 1 / -1 !important; }

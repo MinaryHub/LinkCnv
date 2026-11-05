@@ -31,6 +31,21 @@
 
 시뮬 물리: 첫 번째 모터 속도에 비례해 이동(`params.mm_per_s` 또는 모터 `max_rpm/gear_ratio·π·pulley_dia_mm`), 물품끼리 겹치지 않고 줄을 서며(축적), 스토퍼 ON 시 출구에서 정지, `position_mm` 이 있는(또는 입구/중간/출구) 센서는 물품이 그 위치를 덮을 때 ON, 적재 무게만큼 모터 전류 증가.
 
+## 권한 (개발자 / 운영자)
+프로파일 `auth.enabled=true` 이면 `POST /auth/login {pin}` 으로 받은 토큰을 `Authorization: Bearer <token>`(또는 `?token=`)으로 보낸다. 꺼져 있으면 모든 요청이 개발자 권한(벤치/시운전용). 기존 `admin_pin`·`admin` 역할은 `developer` 로 해석된다.
+
+| 권한 | 최소 역할 | API |
+|---|---|---|
+| `view` | viewer | GET 전부, `/ws/status` (PIN·MQTT 비밀번호는 개발자 외에는 `••••` 로 가려짐) |
+| `run` | operator | `/control/{start,stop,reset,release,manual,auto}`, `/control/recipe`, `/control/carrier`, `/alarms/{code}/ack`, `/line/{action}` |
+| `manual` | operator | `/control/jog`, `/io/do/{name}` |
+| `robot` | operator | `/robot/place`, `/robot/done` (로봇 클라이언트도 운영자 토큰 필요; MQTT 경로는 브로커 인증으로 보호) |
+| `config` | developer | `PUT /config/profile` (`••••` 로 온 비밀값은 기존 값 유지) |
+| `sim` | developer | `/sim` |
+| `ota` | developer | `/ota/check·apply·rollback`, `/line/ota/start` |
+
+`GET /auth/me` → `{role, enabled, perms:[...]}`, `GET /auth/permissions` → 표 전체. Modbus TCP 서버·OPC UA·MQTT `cmd` 는 각 프로토콜/네트워크 수준에서 보호해야 한다(별도 인증 없음).
+
 ## WebSocket `/ws/status`
 10Hz 로 `{"type":"status","data":<snapshot>}`, 이벤트 발생 시 `{"type":"state"|"alarm"|"alarm_clear","data":...}`.
 

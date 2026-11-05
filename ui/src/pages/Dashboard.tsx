@@ -3,12 +3,14 @@ import type { Snapshot } from '../api'
 import { api } from '../api'
 import { Dot, ErrorBar, StateBadge, useAction } from '../components'
 import { useT } from '../i18n'
+import { Perm, useCan } from '../auth'
 
 export default function Dashboard({ snap }: { snap: Snapshot }) {
   const t = useT()
   const { busy, err, run } = useAction()
   const s = snap.state
   const motor = snap.motors[0]
+  const can = useCan()
   return (
     <div className="mx-auto grid max-w-6xl gap-4 lg:grid-cols-3">
       {/* control */}
@@ -19,16 +21,16 @@ export default function Dashboard({ snap }: { snap: Snapshot }) {
         </div>
         <div className="flex justify-center py-2"><StateBadge state={s} big /></div>
         <ErrorBar err={err} />
-        <div className="grid grid-cols-2 gap-3">
+        <Perm perm="run" className="grid grid-cols-2 gap-3">
           <button className="btn btn-lg btn-primary" disabled={busy || s !== 'idle'} onClick={() => run(() => api.control('start'))}>▶ {t('운전')}</button>
           <button className="btn btn-lg btn-ghost" disabled={busy || s !== 'running'} onClick={() => run(() => api.control('stop'))}>■ {t('정지')}</button>
           <button className="btn btn-lg btn-warn" disabled={busy || !['jam', 'fault', 'estop', 'init'].includes(s)} onClick={() => run(() => api.control('reset'))}>↺ {t('리셋')}</button>
           <button className="btn btn-lg btn-ghost" disabled={busy || s !== 'running'} onClick={() => run(() => api.control('release'))}>⤴ {t('방출')}</button>
-        </div>
+        </Perm>
         <div>
           <span className="label">{t('레시피')}</span>
           <div className="mt-1 flex flex-wrap gap-2">
-            <RecipePicker snap={snap} onPick={(n) => run(() => api.recipe(n))} />
+            <Perm perm="run" className="flex flex-wrap gap-2"><RecipePicker snap={snap} onPick={(n) => run(() => api.recipe(n))} /></Perm>
           </div>
           <div className="mt-2 grid grid-cols-3 gap-2 text-center text-sm">
             <Stat k={t('속도')} v={`${snap.recipe_cfg.speed_pct}%`} />
@@ -48,7 +50,7 @@ export default function Dashboard({ snap }: { snap: Snapshot }) {
           <Stat k={t('이송 중')} v={snap.items_in_transit} />
           <Stat k={t('잼')} v={snap.counts.jams} warn={snap.counts.jams > 0} />
         </div>
-        {snap.sim && (
+        {snap.sim && can('sim') && (
           <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-zinc-700 p-2 text-sm">
             <span className="text-zinc-400">{t('시뮬레이션:')}</span>
             <button className="btn btn-ghost !py-1.5 !text-sm" onClick={() => run(() => api.sim({ op: 'inject' }))}>{t('+ 물품 투입')}</button>
@@ -77,7 +79,7 @@ export default function Dashboard({ snap }: { snap: Snapshot }) {
             )}
             <span className="flex items-center gap-1.5 text-sm"><Dot on={snap.robot.place_ready} /> {t('플레이스 가능')}</span>
             <span className="ml-auto text-xs text-zinc-500">{t('픽')} {snap.robot.stats.picks} · {t('플레이스')} {snap.robot.stats.places}{snap.robot.stats.timeouts > 0 && <span className="text-amber-400"> · {t('타임아웃')} {snap.robot.stats.timeouts}</span>}</span>
-            {snap.robot.task && <button className="btn btn-ghost !py-1.5 !text-sm" onClick={() => run(() => api.robotDone())}>{t('픽 완료 처리')}</button>}
+            {snap.robot.task && can('robot') && <button className="btn btn-ghost !py-1.5 !text-sm" onClick={() => run(() => api.robotDone())}>{t('픽 완료 처리')}</button>}
           </div>
         </section>
       )}

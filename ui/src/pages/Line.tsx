@@ -3,8 +3,10 @@ import type { FleetState, LineModule, LineSnap } from '../api'
 import { api } from '../api'
 import { Dot, ErrorBar, StateBadge, useAction } from '../components'
 import { useT } from '../i18n'
+import { Perm, useCan } from '../auth'
 
 export default function Line() {
+  const can = useCan()
   const t = useT()
   const [line, setLine] = useState<LineSnap | null>(null)
   const [fleet, setFleet] = useState<FleetState | null>(null)
@@ -36,11 +38,11 @@ export default function Line() {
           <div className="label">{t('라인 전체 제어')}</div>
           <div className="text-sm text-zinc-400">{Object.keys(mods).length}{t('개 모듈')} · {t('이 모듈:')} {line.self}</div>
         </div>
-        <div className="ml-auto flex gap-2">
+        <Perm perm="run" className="ml-auto flex gap-2">
           <button className="btn btn-primary" disabled={busy} onClick={() => run(() => api.lineCmd('start'))}>{t('▶ 전체 운전')}</button>
           <button className="btn btn-ghost" disabled={busy} onClick={() => run(() => api.lineCmd('stop'))}>{t('■ 전체 정지')}</button>
           <button className="btn btn-warn" disabled={busy} onClick={() => run(() => api.lineCmd('reset'))}>{t('↺ 전체 리셋')}</button>
-        </div>
+        </Perm>
         <div className="w-full"><ErrorBar err={err} /></div>
       </section>
 
@@ -49,7 +51,7 @@ export default function Line() {
           <span className="label">{t('라인')} {ci + 1}</span>
           <div className="mt-3 flex items-stretch gap-2 overflow-x-auto pb-2">
             {chain.map((mid, i) => (
-              <ModuleCard key={mid} m={mods[mid]} self={mid === line.self} last={i === chain.length - 1} onCmd={(a) => run(() => api.lineCmd(a, [mid]))} />
+              <ModuleCard key={mid} m={mods[mid]} self={mid === line.self} last={i === chain.length - 1} onCmd={can('run') ? (a) => run(() => api.lineCmd(a, [mid])) : undefined} />
             ))}
           </div>
         </section>
@@ -59,7 +61,7 @@ export default function Line() {
         <div className="flex flex-wrap items-center gap-3">
           <span className="label">{t('플릿 OTA (순차 롤아웃)')}</span>
           {fleet?.running && <span className="text-sm text-emerald-300 animate-pulse">{t('진행 중:')} {fleet.current}</span>}
-          <button className="btn btn-primary ml-auto !py-2 !text-sm" disabled={busy || fleet?.running}
+          <button className="btn btn-primary ml-auto !py-2 !text-sm" disabled={busy || fleet?.running || !can('ota')}
             onClick={() => run(async () => { await api.fleet.start(); setFleet(await api.fleet.status()) })}>{t('전체 업데이트 시작')}</button>
         </div>
         {fleet && Object.keys(fleet.results).length > 0 && (
@@ -80,7 +82,7 @@ export default function Line() {
   )
 }
 
-function ModuleCard({ m, self, last, onCmd }: { m?: LineModule; self: boolean; last: boolean; onCmd: (a: string) => void }) {
+function ModuleCard({ m, self, last, onCmd }: { m?: LineModule; self: boolean; last: boolean; onCmd?: (a: string) => void }) {
   if (!m) return null
   const dead = !m.online || m.stale
   return (
@@ -97,11 +99,13 @@ function ModuleCard({ m, self, last, onCmd }: { m?: LineModule; self: boolean; l
           {m.counts && <span className="ml-auto tabular-nums text-zinc-400">{m.counts.in}→{m.counts.out}</span>}
         </div>
         {m.alarms.length > 0 && <div className="mt-1 truncate text-xs text-red-400">{m.alarms.join(', ')}</div>}
-        <div className="mt-2 flex gap-1">
-          <button className="btn btn-ghost !px-2 !py-1 !text-xs" onClick={() => onCmd('start')}>▶</button>
-          <button className="btn btn-ghost !px-2 !py-1 !text-xs" onClick={() => onCmd('stop')}>■</button>
-          <button className="btn btn-ghost !px-2 !py-1 !text-xs" onClick={() => onCmd('reset')}>↺</button>
-        </div>
+        {onCmd && (
+          <div className="mt-2 flex gap-1">
+            <button className="btn btn-ghost !px-2 !py-1 !text-xs" onClick={() => onCmd('start')}>▶</button>
+            <button className="btn btn-ghost !px-2 !py-1 !text-xs" onClick={() => onCmd('stop')}>■</button>
+            <button className="btn btn-ghost !px-2 !py-1 !text-xs" onClick={() => onCmd('reset')}>↺</button>
+          </div>
+        )}
       </div>
       {!last && <div className="flex items-center text-xl text-zinc-600">→</div>}
     </>

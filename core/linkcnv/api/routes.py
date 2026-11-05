@@ -8,8 +8,8 @@ from pydantic import BaseModel
 from .. import __version__
 from ..config import Profile, list_profiles, load_profile, profiles_dir, save_profile
 from ..config.presets import catalogue, lint_profile
+from .auth import PERMISSIONS, allowed, request_role, require
 from .auth import login as auth_login
-from .auth import request_role, require
 from .deps import ctx
 
 router = APIRouter(prefix="/api")
@@ -42,7 +42,7 @@ class JogReq(BaseModel):
 
 
 @router.post("/control/jog")
-async def jog(req: JogReq, _role: str = require("operator")) -> dict:
+async def jog(req: JogReq, _role: str = require("manual")) -> dict:
     try:
         return await ctx().controller.send("jog", **req.model_dump())
     except Exception as e:  # noqa: BLE001
@@ -54,7 +54,7 @@ class RecipeReq(BaseModel):
 
 
 @router.post("/control/recipe")
-async def set_recipe(req: RecipeReq, _role: str = require("operator")) -> dict:
+async def set_recipe(req: RecipeReq, _role: str = require("run")) -> dict:
     try:
         res = await ctx().controller.send("recipe", name=req.name)
         save_profile(ctx().controller.profile)
@@ -69,7 +69,7 @@ class CarrierReq(BaseModel):
 
 
 @router.post("/control/carrier")
-async def set_carrier(req: CarrierReq, _role: str = require("operator")) -> dict:
+async def set_carrier(req: CarrierReq, _role: str = require("run")) -> dict:
     """Assign a carrier/item id (e.g. from a barcode reader or WMS) to the next entering item."""
     try:
         return await ctx().controller.send("carrier", **req.model_dump())
@@ -80,7 +80,7 @@ async def set_carrier(req: CarrierReq, _role: str = require("operator")) -> dict
 # generic /control/{action} must be registered after the fixed /control/* routes
 # (jog, recipe, carrier) or it shadows them
 @router.post("/control/{action}")
-async def control(action: str, _role: str = require("operator")) -> dict:
+async def control(action: str, _role: str = require("run")) -> dict:
     if action not in ("start", "stop", "reset", "manual", "auto", "release"):
         raise HTTPException(404, "unknown action")
     try:
@@ -97,7 +97,7 @@ class DoReq(BaseModel):
 
 
 @router.post("/io/do/{name}")
-async def set_do(name: str, req: DoReq, _role: str = require("operator")) -> dict:
+async def set_do(name: str, req: DoReq, _role: str = require("manual")) -> dict:
     try:
         return await ctx().controller.send("set_do", name=name, value=req.value)
     except Exception as e:  # noqa: BLE001
@@ -111,7 +111,7 @@ async def alarms() -> list[dict]:
 
 
 @router.post("/alarms/{code}/ack")
-async def ack(code: str) -> dict:
+async def ack(code: str, _role: str = require("run")) -> dict:
     return await ctx().controller.send("ack", code=code)
 
 
@@ -121,14 +121,33 @@ async def events(kind: str | None = None, limit: int = 200) -> list[dict]:
 
 
 # ---------------------------------------------------------------- config
+SECRET_MASK = "••••"
+
+
+def _secrets(p: Profile) -> list[tuple[object, str]]:
+    return [(p.auth, "operator_pin"), (p.auth, "developer_pin"), (p.mqtt, "password")]
+
+
 @router.get("/config/profile")
-async def get_profile() -> dict:
-    return ctx().controller.profile.model_dump(mode="json")
+async def get_profile(request: Request) -> dict:
+    """Secrets (PINs, MQTT password) are masked unless the caller may edit the config."""
+    p = ctx().controller.profile
+    if "config" in allowed(request_role(request)):
+        return p.model_dump(mode="json")
+    q = p.model_copy(deep=True)
+    for obj, k in _secrets(q):
+        if getattr(obj, k):
+            setattr(obj, k, SECRET_MASK)
+    return q.model_dump(mode="json")
 
 
 @router.put("/config/profile")
-async def put_profile(profile: Profile, _role: str = require("admin")) -> dict:
+async def put_profile(profile: Profile, _role: str = require("config")) -> dict:
     c = ctx().controller
+    # a masked secret coming back means "unchanged"
+    for (new_obj, k), (cur_obj, _) in zip(_secrets(profile), _secrets(c.profile), strict=True):
+        if getattr(new_obj, k) == SECRET_MASK:
+            setattr(new_obj, k, getattr(cur_obj, k))
     save_profile(profile)
     await c.reload(profile)
     await ctx().store.add("config", {"action": "profile_saved", "module": profile.module.id})
@@ -191,7 +210,7 @@ class SimReq(BaseModel):
 
 
 @router.post("/sim")
-async def sim(req: SimReq) -> Any:
+async def sim(req: SimReq, _role: str = require("sim")) -> Any:
     try:
         return await ctx().controller.send("sim", **{k: v for k, v in req.model_dump().items()
                                                     if v is not None})
@@ -214,7 +233,14 @@ async def do_login(req: LoginReq) -> dict:
 
 @router.get("/auth/me")
 async def me(request: Request) -> dict:
-    return {"role": request_role(request), "enabled": ctx().controller.profile.auth.enabled}
+    role = request_role(request)
+    return {"role": role, "enabled": ctx().controller.profile.auth.enabled, "perms": allowed(role)}
+
+
+@router.get("/auth/permissions")
+async def permissions() -> dict:
+    """Permission -> minimum role table (for docs / UI)."""
+    return {"roles": ["viewer", "operator", "developer"], "permissions": PERMISSIONS}
 
 
 # ---------------------------------------------------------------- diagnostics
@@ -254,7 +280,7 @@ class PlaceReq(BaseModel):
 
 
 @router.post("/robot/place")
-async def robot_place(req: PlaceReq) -> dict:
+async def robot_place(req: PlaceReq, _role: str = require("robot")) -> dict:
     try:
         return _robot().reserve_place(req.carrier)
     except Exception as e:  # noqa: BLE001
@@ -262,7 +288,7 @@ async def robot_place(req: PlaceReq) -> dict:
 
 
 @router.post("/robot/done")
-async def robot_done(req: PlaceReq) -> dict:
+async def robot_done(req: PlaceReq, _role: str = require("robot")) -> dict:
     return _robot().done(req.carrier)
 
 
@@ -285,7 +311,7 @@ class LineCmd(BaseModel):
 
 
 @router.post("/line/{action}")
-async def line_cmd(action: str, req: LineCmd, _role: str = require("operator")) -> dict:
+async def line_cmd(action: str, req: LineCmd, _role: str = require("run")) -> dict:
     if action not in ("start", "stop", "reset", "release"):
         raise HTTPException(404, "unknown action")
     res = _line().command(action, req.targets)
@@ -300,7 +326,7 @@ async def fleet_status() -> dict:
 
 
 @router.post("/line/ota/start")
-async def fleet_start(req: LineCmd, _role: str = require("admin")) -> dict:
+async def fleet_start(req: LineCmd, _role: str = require("ota")) -> dict:
     f = ctx().controller.fleet
     if f is None:
         raise HTTPException(404, "fleet unavailable (MQTT not connected)")
@@ -317,12 +343,12 @@ async def ota_status() -> dict:
 
 
 @router.post("/ota/check")
-async def ota_check() -> dict:
+async def ota_check(_role: str = require("ota")) -> dict:
     return await ctx().ota.check()
 
 
 @router.post("/ota/apply")
-async def ota_apply(_role: str = require("admin")) -> dict:
+async def ota_apply(_role: str = require("ota")) -> dict:
     try:
         return await ctx().ota.apply()
     except Exception as e:  # noqa: BLE001
@@ -330,7 +356,7 @@ async def ota_apply(_role: str = require("admin")) -> dict:
 
 
 @router.post("/ota/rollback")
-async def ota_rollback(_role: str = require("admin")) -> dict:
+async def ota_rollback(_role: str = require("ota")) -> dict:
     try:
         return await ctx().ota.rollback()
     except Exception as e:  # noqa: BLE001

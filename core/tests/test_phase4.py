@@ -111,12 +111,12 @@ async def test_auth_roles(auth_client):
     prof = (await c.get("/api/config/profile")).json()
     assert (await c.post("/api/control/stop", headers=h)).status_code == 200
     assert (await c.put("/api/config/profile", headers=h, json=prof)).status_code == 403
-    # admin can
+    # developer can
     tok = (await c.post("/api/auth/login", json={"pin": "9999"})).json()
     h = {"Authorization": f"Bearer {tok['token']}"}
     assert (await c.put("/api/config/profile", headers=h, json=prof)).status_code == 200
     me = (await c.get("/api/auth/me", headers=h)).json()
-    assert me == {"role": "admin", "enabled": True}
+    assert me["role"] == "developer" and me["enabled"] is True and "config" in me["perms"]
 
 
 # ---------------------------------------------------------------- diagnostics

@@ -120,6 +120,20 @@ const EN: Record<string, string> = {
   '측정 항목': 'Quantity', '출력 주파수(Hz)': 'Output frequency (Hz)', '출력 전류(A)': 'Output current (A)', '회전수(rpm)': 'Speed (rpm)',
   '신호 최소일 때 값': 'Value at signal min', '신호 최대일 때 값': 'Value at signal max', '현재': 'now', '아날로그 지령': 'Analog ref', '추정': 'estimated', '풀스케일 입력': 'Full-scale input', '장치 최대 출력': 'Device max output',
   'ADC 풀스케일로 읽히는 신호값 (분압 전)': 'Signal level read as ADC full scale (before divider)',
+  // roles / 3D editing
+  '3D 뷰': '3D View', '개발자': 'Developer', '인증 꺼짐': 'Auth off',
+  '운영자 또는 개발자 PIN을 입력하세요.': 'Enter the operator or developer PIN.',
+  '프로파일 → 접근 권한에서 PIN 인증을 켤 수 있습니다': 'Enable PIN login in Profile → Access control',
+  '접근 권한 (개발자 / 운영자)': 'Access control (developer / operator)', 'PIN 인증': 'PIN login', '운영자 PIN': 'Operator PIN',
+  '개발자 PIN': 'Developer PIN', '로그인 유지(분)': 'Session (min)', '기능': 'Function',
+  'PIN 인증 사용 — 저장 후에는 개발자 PIN으로 로그인해야 설정을 바꿀 수 있습니다.': 'PIN login on — after saving, configuration needs the developer PIN.',
+  '인증이 꺼져 있으면 누구나 개발자 권한을 가집니다 (벤치/시운전용).': 'With login off everyone is a developer (bench / commissioning).',
+  '🛠 설정 편집': '🛠 Edit setup', '설정 편집': 'Edit setup', '편집 종료': 'Done', '3D 설정 편집': '3D setup editor', '변경됨': 'modified',
+  '되돌리기': 'Revert', '센서 추가 — 위치형은 버튼 후 벨트를 클릭': 'Add sensor — positional ones: press, then click the belt',
+  '벨트 위 설치 위치를 클릭하세요': 'Click the mounting position on the belt', '취소': 'cancel', '스토퍼': 'Stopper', '경광등': 'Tower lamp',
+  '3D 화면에서 구성요소를 클릭하거나 위 목록에서 선택하세요. 센서와 ▶ 핸들은 드래그로 옮깁니다.': 'Click a component in 3D or pick it above. Drag sensors and ▶ handles.',
+  '클릭: 선택 · 센서 드래그: 설치 위치 · ▶ 핸들 드래그: 길이/폭 · 빈 곳 드래그: 회전': 'Click: select · drag sensor: position · drag ▶ handle: length/width · drag empty space: orbit',
+  '저장하지 않은 변경이 있습니다. 편집을 종료할까요?': 'Unsaved changes. Leave the editor?', '기본 ON': 'Default ON', '시작 시 ON': 'ON at start',
 }
 
 type Lang = 'ko' | 'en'

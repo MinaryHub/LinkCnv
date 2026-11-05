@@ -9,7 +9,7 @@ from __future__ import annotations
 from enum import Enum
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import AliasChoices, BaseModel, Field, field_validator, model_validator
 
 
 class DriverKind(str, Enum):
@@ -208,11 +208,14 @@ class NorthboundCfg(BaseModel):
 
 
 class AuthCfg(BaseModel):
-    """Role-based access. Disabled by default (open access, e.g. bench setup).
-    PINs are numeric strings shown on the touch panel keypad."""
+    """Role-based access: viewer < operator < developer (see api/auth.py PERMISSIONS).
+
+    Disabled by default (open access = developer, e.g. bench setup). PINs are numeric
+    strings entered on the touch panel keypad. `admin_pin` (older profiles) is accepted
+    as an alias of `developer_pin`."""
     enabled: bool = False
     operator_pin: str = "1234"
-    admin_pin: str = "9999"
+    developer_pin: str = Field("9999", validation_alias=AliasChoices("developer_pin", "admin_pin"))
     token_ttl_min: int = 720
 
 

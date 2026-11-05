@@ -35,19 +35,19 @@ function usedDi(p: Profile, driver: string): Set<number> {
   }
   return u
 }
-function nextFreeDi(p: Profile, driver: string): number {
+export function nextFreeDi(p: Profile, driver: string): number {
   const kind = (p.drivers ?? []).find((d: any) => d.name === driver)?.kind
   const used = usedDi(p, driver)
   if (kind === 'gpio') { const c = GPIO_DI_ORDER.find((x) => !used.has(x)); if (c != null) return c }
   let i = 0; while (used.has(i)) i++
   return i
 }
-function uniqueName(base: string, taken: string[]): string {
+export function uniqueName(base: string, taken: string[]): string {
   if (!taken.includes(base)) return base
   let i = 2; while (taken.includes(`${base}${i}`)) i++
   return `${base}${i}`
 }
-function rolePosition(meta: SensorRoleMeta | undefined, length: number): number | null {
+export function rolePosition(meta: SensorRoleMeta | undefined, length: number): number | null {
   if (!meta?.position) return null
   return meta.position === 'start' ? 0 : meta.position === 'end' ? length : Math.round(length / 2)
 }
@@ -60,7 +60,6 @@ export function SensorSection({ p, up, snap, presets, driverNames }: { p: Profil
   const roles = presets?.sensor_roles ?? []
   const roleMeta = (id: string) => roles.find((r) => r.id === id)
   const rl = (r: SensorRoleMeta) => (lang === 'en' ? r.label_en : r.label)
-  const length = Number(p.module.length_mm) || 1000
   const live = (name: string) => snap.sensors.find((s) => s.name === name)?.value
 
   const addRole = (role: string, name?: string, driver?: string) => up((d) => {
@@ -86,11 +85,6 @@ export function SensorSection({ p, up, snap, presets, driverNames }: { p: Profil
       }
     })
   }
-  const setRole = (i: number, role: string) => up((d) => {
-    const m = roleMeta(role); const s = d.sensors[i]
-    s.role = role
-    if (m) { s.nc = m.nc; s.debounce_ms = m.debounce_ms; s.kind = m.kind; s.position_mm = null }
-  })
 
   const extra = (
     <>
@@ -118,13 +112,37 @@ export function SensorSection({ p, up, snap, presets, driverNames }: { p: Profil
       {/* mounting positions along the conveyor */}
       <SensorStrip p={p} up={up} live={live} />
 
-      {(p.sensors ?? []).map((s: any, i: number) => {
-        const m = roleMeta(s.role)
-        const positional = !!m?.position || s.position_mm != null
-        const def = rolePosition(m, length)
-        const v = live(s.name)
-        return (
-          <Row key={i} onDel={() => up((d) => d.sensors.splice(i, 1))} tone={s.role === 'estop' ? 'bg-red-950/30' : undefined}>
+      {(p.sensors ?? []).map((_: any, i: number) => (
+        <SensorEditor key={i} p={p} up={up} i={i} snap={snap} presets={presets} driverNames={driverNames} />
+      ))}
+      {!(p.sensors ?? []).length && <div className="text-sm text-zinc-500">{t('센서가 없습니다. 위의 역할 버튼이나 "추천 센서 세트"로 추가하세요.')}</div>}
+    </Section>
+  )
+}
+
+/** One sensor's fields (used by the profile list and the 3D inspector). */
+export function SensorEditor({ p, up, i, snap, presets, driverNames, onDel }: {
+  p: Profile; up: Up; i: number; snap: Snapshot; presets: Presets | null; driverNames: string[]; onDel?: () => void
+}) {
+  const { t, lang } = useI18n()
+  const roles = presets?.sensor_roles ?? []
+  const roleMeta = (id: string) => roles.find((r) => r.id === id)
+  const rl = (r: SensorRoleMeta) => (lang === 'en' ? r.label_en : r.label)
+  const length = Number(p.module.length_mm) || 1000
+  const live = (name: string) => snap.sensors.find((x) => x.name === name)?.value
+  const setRole = (i: number, role: string) => up((d) => {
+    const m = roleMeta(role); const x = d.sensors[i]
+    x.role = role
+    if (m) { x.nc = m.nc; x.debounce_ms = m.debounce_ms; x.kind = m.kind; x.position_mm = null }
+  })
+  const s = p.sensors[i]
+  if (!s) return null
+  const m = roleMeta(s.role)
+  const positional = !!m?.position || s.position_mm != null
+  const def = rolePosition(m, length)
+  const v = live(s.name)
+  return (
+          <Row key={i} onDel={onDel ?? (() => up((d) => d.sensors.splice(i, 1)))} tone={s.role === 'estop' ? 'bg-red-950/30' : undefined}>
             <F label="역할">
               <select className="input" value={s.role} onChange={(e) => setRole(i, e.target.value)}>
                 {roles.length ? roles.map((r) => <option key={r.id} value={r.id}>{rl(r)}</option>) : <option>{s.role}</option>}
@@ -161,10 +179,6 @@ export function SensorSection({ p, up, snap, presets, driverNames }: { p: Profil
             )}
             {m && <div className="text-xs text-zinc-500 sm:col-span-3 lg:col-span-6">ⓘ {m.desc}</div>}
           </Row>
-        )
-      })}
-      {!(p.sensors ?? []).length && <div className="text-sm text-zinc-500">{t('센서가 없습니다. 위의 역할 버튼이나 "추천 센서 세트"로 추가하세요.')}</div>}
-    </Section>
   )
 }
 
@@ -211,6 +225,38 @@ function SensorStrip({ p, up, live }: { p: Profile; up: Up; live: (n: string) =>
 }
 
 // ------------------------------------------------------------------ motors
+/** pick (or create) a driver suitable for the motor type */
+export function ensureDriver(d: Profile, mt: MotorTypeMeta): string {
+  const ok = (d.drivers ?? []).find((x: any) => mt.drivers.includes(x.kind))
+  if (ok) return ok.name
+  const kind = mt.drivers[0]
+  const name = uniqueName(kind === 'modbus_rtu' ? 'rs485' : kind, d.drivers.map((x: any) => x.name))
+  d.drivers.push({ name, kind, params: { ...DRIVER_DEFAULT_PARAMS[kind] } })
+  return name
+}
+export function applyMotorType(m: any, mt: MotorTypeMeta) {
+  const keep = { name: m.name, driver: m.driver }
+  for (const k of ['run_do', 'dir_do', 'pwm_ch']) delete m[k]
+  m.analog = null; m.feedback = []   // only the 'analog' type keeps these (from its defaults)
+  Object.assign(m, structuredClone(mt.defaults), { regs: structuredClone(mt.defaults.regs ?? {}) }, keep, { type: mt.id })
+  if (mt.vendors[0]) Object.assign(m, structuredClone(mt.vendors[0].values))
+}
+export function addMotorOfType(d: Profile, mt: MotorTypeMeta): number {
+  const drv = ensureDriver(d, mt)
+  const m: any = { name: uniqueName(d.motors.length ? `motor${d.motors.length + 1}` : 'main', d.motors.map((x: any) => x.name)), driver: drv }
+  applyMotorType(m, mt)
+  d.motors.push(m)
+  return d.motors.length - 1
+}
+/** new sensor of a role with the role's defaults and the next free DI channel */
+export function addSensorOfRole(d: Profile, role: SensorRoleMeta | undefined, roleId: string, driver: string, posMm: number | null = null): number {
+  d.sensors.push({
+    name: uniqueName(`${roleId}_pe`.replace('estop_pe', 'estop').replace('overload_pe', 'ovl'), d.sensors.map((s: any) => s.name)),
+    driver, di: nextFreeDi(d, driver), role: roleId,
+    nc: role?.nc ?? false, debounce_ms: role?.debounce_ms ?? 20, kind: role?.kind ?? null, position_mm: posMm,
+  })
+  return d.sensors.length - 1
+}
 const FIELD_LABEL: Record<string, string> = {
   addr: '주소/노드 ID', max_hz: '최대 주파수 Hz', max_rpm: '최대 회전수 rpm', freq_scale: '주파수 단위(×/Hz)',
   accel_ms: '가속(ms)', decel_ms: '감속(ms)', run_do: '운전 DO', dir_do: '방향 DO', pwm_ch: 'PWM 채널(속도)',
@@ -226,41 +272,21 @@ const REG_LABEL: Record<string, string> = {
 }
 const REG_IS_VALUE = new Set(['fault_mask', 'current_scale', 'mode', 'velocity_scale', 'rated_current_a'])
 
-export function MotorSection({ p, up, snap, presets, driverNames }: { p: Profile; up: Up; snap: Snapshot; presets: Presets | null; driverNames: string[] }) {
+export function MotorSection({ p, up, snap, presets, driverNames, only }: { p: Profile; up: Up; snap: Snapshot; presets: Presets | null; driverNames: string[]; only?: string }) {
   const { t, lang } = useI18n()
   const [picking, setPicking] = useState(false)
   const types = presets?.motor_types ?? []
   const tl = (m: MotorTypeMeta) => (lang === 'en' ? m.label_en : m.label)
   const driverKind = (name: string) => (p.drivers ?? []).find((d: any) => d.name === name)?.kind
 
-  /** pick (or create) a driver suitable for the motor type */
-  const ensureDriver = (d: Profile, mt: MotorTypeMeta): string => {
-    const ok = (d.drivers ?? []).find((x: any) => mt.drivers.includes(x.kind))
-    if (ok) return ok.name
-    const kind = mt.drivers[0]
-    const name = uniqueName(kind === 'modbus_rtu' ? 'rs485' : kind, d.drivers.map((x: any) => x.name))
-    d.drivers.push({ name, kind, params: { ...DRIVER_DEFAULT_PARAMS[kind] } })
-    return name
-  }
-  const applyType = (m: any, mt: MotorTypeMeta) => {
-    const keep = { name: m.name, driver: m.driver }
-    for (const k of ['run_do', 'dir_do', 'pwm_ch']) delete m[k]
-    m.analog = null; m.feedback = []   // only the 'analog' type keeps these (from its defaults)
-    Object.assign(m, structuredClone(mt.defaults), { regs: structuredClone(mt.defaults.regs ?? {}) }, keep, { type: mt.id })
-    if (mt.vendors[0]) Object.assign(m, structuredClone(mt.vendors[0].values))
-  }
+  const applyType = applyMotorType
   const addMotor = (mt: MotorTypeMeta) => {
-    up((d) => {
-      const drv = ensureDriver(d, mt)
-      const m: any = { name: uniqueName(d.motors.length ? `motor${d.motors.length + 1}` : 'main', d.motors.map((x: any) => x.name)), driver: drv }
-      applyType(m, mt)
-      d.motors.push(m)
-    })
+    up((d) => { addMotorOfType(d, mt) })
     setPicking(false)
   }
 
   return (
-    <Section title="모터" onAdd={() => setPicking(!picking)}>
+    <Section title="모터" onAdd={only ? undefined : () => setPicking(!picking)}>
       {picking && (
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {types.map((mt) => (
@@ -275,6 +301,7 @@ export function MotorSection({ p, up, snap, presets, driverNames }: { p: Profile
         </div>
       )}
       {(p.motors ?? []).map((m: any, i: number) => {
+        if (only && m.name !== only) return null
         const dk = driverKind(m.driver)
         const mt = types.find((x) => x.id === m.type)
         // no type set (older profiles): show the fields of the type that matches the driver
@@ -585,5 +612,52 @@ export function LintPanel({ p }: { p: Profile }) {
         </ul>
       )}
     </section>
+  )
+}
+
+// ------------------------------------------------------------------ access control
+const PERM_ROWS: [string, string, string][] = [
+  ['보기 (상태·3D·알람·진단)', 'view', 'viewer'],
+  ['운전·정지·리셋·방출·레시피·알람 확인·라인 운전', 'run', 'operator'],
+  ['수동 조작 (조그·강제 출력)', 'manual', 'operator'],
+  ['로봇 픽/플레이스 (REST)', 'robot', 'operator'],
+  ['설정 편집·저장 (프로파일, 3D 편집, PIN)', 'config', 'developer'],
+  ['시뮬레이션 (가상 물품·고장 주입)', 'sim', 'developer'],
+  ['소프트웨어 업데이트 (OTA·플릿)', 'ota', 'developer'],
+]
+export function AuthSection({ p, up }: { p: Profile; up: Up }) {
+  const { t } = useI18n()
+  const a = p.auth ?? {}
+  const pin = (k: 'operator_pin' | 'developer_pin') => (
+    <input className="input font-mono tracking-widest" inputMode="numeric" maxLength={8} value={a[k] ?? ''}
+      onChange={(e) => up((d) => { d.auth[k] = e.target.value.replace(/\D/g, '') })} />
+  )
+  return (
+    <Section title="접근 권한 (개발자 / 운영자)">
+      <Row>
+        <F label="PIN 인증"><Check v={a.enabled} onChange={(v) => up((d) => { d.auth.enabled = v })} label="사용" /></F>
+        <F label="운영자 PIN" hint="운전·정지·리셋·수동 조작">{pin('operator_pin')}</F>
+        <F label="개발자 PIN" hint="설정·시뮬레이션·업데이트">{pin('developer_pin')}</F>
+        <F label="로그인 유지(분)"><Num v={a.token_ttl_min} onChange={(v) => up((d) => { d.auth.token_ttl_min = v ?? 720 })} /></F>
+        {a.enabled && <div className="text-xs text-amber-300 sm:col-span-3 lg:col-span-6">⚠ {t('PIN 인증 사용 — 저장 후에는 개발자 PIN으로 로그인해야 설정을 바꿀 수 있습니다.')}</div>}
+        {!a.enabled && <div className="text-xs text-zinc-500 sm:col-span-3 lg:col-span-6">ⓘ {t('인증이 꺼져 있으면 누구나 개발자 권한을 가집니다 (벤치/시운전용).')}</div>}
+      </Row>
+      <div className="overflow-x-auto rounded-xl bg-zinc-800/40 p-2 text-sm">
+        <table className="w-full">
+          <thead><tr className="text-left text-xs text-zinc-500"><th className="py-1">{t('기능')}</th><th>{t('뷰어')}</th><th>{t('운영자')}</th><th>{t('개발자')}</th></tr></thead>
+          <tbody>
+            {PERM_ROWS.map(([label, , min]) => {
+              const r = { viewer: 0, operator: 1, developer: 2 }[min]!
+              return (
+                <tr key={label} className="border-t border-zinc-800">
+                  <td className="py-1 pr-2">{t(label)}</td>
+                  {[0, 1, 2].map((k) => <td key={k} className={k >= r ? 'text-emerald-400' : 'text-zinc-600'}>{k >= r ? '●' : '—'}</td>)}
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+    </Section>
   )
 }

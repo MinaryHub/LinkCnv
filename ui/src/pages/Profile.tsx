@@ -4,7 +4,7 @@ import { api } from '../api'
 import { ErrorBar, useAction } from '../components'
 import { useT } from '../i18n'
 import { DrvSel, F, Grid, JsonInput, Row, Section } from './formkit'
-import { LintPanel, MotorSection, SensorSection, usePresets } from './setup'
+import { AuthSection, LintPanel, MotorSection, SensorSection, usePresets } from './setup'
 
 const DRIVER_KINDS = ['sim', 'gpio', 'modbus_rtu', 'modbus_tcp', 'canopen', 'ethercat']
 const ACT_KINDS = ['stopper', 'lift', 'diverter', 'lamp', 'generic']
@@ -132,6 +132,8 @@ export default function ProfilePage({ snap }: { snap: Snapshot }) {
               <F label="비밀번호"><input className="input" type="password" value={p.mqtt.password ?? ''} onChange={(e) => up((d) => (d.mqtt.password = e.target.value || null))} /></F>
             </Row>
           </Section>
+
+          <AuthSection p={p} up={up} />
 
           <Section title="상위 연계 (PLC · 로봇)">
             <Row>

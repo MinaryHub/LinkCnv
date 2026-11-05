@@ -1,11 +1,15 @@
 /* 3D simulator / digital twin page. Lazy-loaded (three.js) so the touch-panel
    dashboard stays light. Click the belt to drop a virtual item; click an item to remove it. */
-import { useEffect, useRef, useState } from 'react'
-import type { Snapshot } from '../api'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { Profile, Snapshot } from '../api'
 import { api } from '../api'
+import { Perm, useCan } from '../auth'
 import { ErrorBar, StateBadge, useAction } from '../components'
 import { useT } from '../i18n'
 import { ConveyorScene } from '../three/ConveyorScene'
+import type { Sel } from './Editor3D'
+import { applyDrag, defaultSensorDriver, draftSnap, EditPanel, pickToSel, selToPick } from './Editor3D'
+import { addSensorOfRole, usePresets } from './setup'
 
 type Tool = 'place' | 'remove' | 'view'
 const SIZE_LABEL: Record<string, string> = { small: '소형 박스', medium: '중형 박스', large: '대형 박스', tote: '토트(상자)', pallet: '팔레트', custom: '직접 입력' }
@@ -19,7 +23,27 @@ export default function Sim3D({ snap }: { snap: Snapshot }) {
   const host = useRef<HTMLDivElement>(null)
   const scene = useRef<ConveyorScene | null>(null)
   const { busy, err, run } = useAction()
-  const [tool, setTool] = useState<Tool>('place')
+  const can = useCan()
+  const canSim = can('sim')
+  const canEdit = can('config')
+  const [tool, setTool] = useState<Tool>(canSim ? 'place' : 'view')
+  // ---- 3D configuration (developer)
+  const presets = usePresets()
+  const [mode, setMode] = useState<'run' | 'edit'>('run')
+  const [draft, setDraft] = useState<Profile | null>(null)
+  const [base, setBase] = useState('')
+  const [sel, setSel] = useState<Sel>(null)
+  const [armed, setArmed] = useState<string | null>(null)
+  const editing = mode === 'edit' && !!draft && canEdit
+  const dirty = !!draft && JSON.stringify(draft) !== base
+  const up = (fn: (d: Profile) => void) => setDraft((prev) => { if (!prev) return prev; const d = structuredClone(prev); fn(d); return d })
+  const loadDraft = () => api.profile().then((d) => { setDraft(d); setBase(JSON.stringify(d)) })
+  const enterEdit = () => { setMode('edit'); loadDraft(); setTool('view') }
+  const leaveEdit = () => {
+    if (dirty && !window.confirm(t('저장하지 않은 변경이 있습니다. 편집을 종료할까요?'))) return
+    setMode('run'); setDraft(null); setSel(null); setArmed(null)
+  }
+  const sceneSnap = useMemo(() => (editing ? draftSnap(snap, draft!) : snap), [editing, snap, draft])
   const [size, setSize] = useState('medium')
   const [custom, setCustom] = useState({ len_mm: 300, width_mm: 300, height_mm: 200, weight_kg: 5, color: '#10b981' })
   const [itemId, setItemId] = useState('')
@@ -40,17 +64,40 @@ export default function Sim3D({ snap }: { snap: Snapshot }) {
     let s: ConveyorScene | null = null
     try { s = new ConveyorScene(host.current) } catch (e) { console.error(e); return }
     scene.current = s
+    ;(window as any).__linkcnv3d = s   // handle for UI tests / debugging
     return () => { s?.dispose(); scene.current = null }
   }, [])
-  // feed status in
-  useEffect(() => { scene.current?.update(snap) }, [snap])
+  // feed status (or the draft layout while editing) in
+  useEffect(() => { scene.current?.update(sceneSnap) }, [sceneSnap])
+  useEffect(() => { scene.current?.setEditMode(editing) }, [editing])
+  useEffect(() => { scene.current?.setSelected(editing ? selToPick(sel, draft) : null) }, [editing, sel, draft])
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { setArmed(null); setSel(null) } }
+    window.addEventListener('keydown', k)
+    return () => window.removeEventListener('keydown', k)
+  }, [])
   // ghost + pick handler follow the current tool/size
   useEffect(() => {
     const s = scene.current
     if (!s) return
-    s.ghost = tool === 'place' && sim ? { len: dims.len_mm, width: dims.width_mm, height: dims.height_mm } : null
+    s.ghost = tool === 'place' && sim && canSim ? { len: dims.len_mm, width: dims.width_mm, height: dims.height_mm } : null
+    s.armed = editing && !!armed
+    s.onSelect = (p) => setSel(pickToSel(p, draft))
+    s.onDrag = (p, mm, done) => {
+      if (!done) return
+      up((d) => applyDrag(d, p, mm))
+      if (p.kind === 'sensor') setSel(pickToSel(p, draft))
+      else setSel({ kind: 'module', index: 0 })
+    }
+    s.onPlace = (posMm) => {
+      if (!armed || !draft) return
+      const role = armed
+      up((d) => { addSensorOfRole(d, presets?.sensor_roles.find((r) => r.id === role), role, defaultSensorDriver(d), posMm) })
+      setSel({ kind: 'sensor', index: (draft.sensors ?? []).length })
+      setArmed(null)
+    }
     s.onPick = (e) => {
-      if (!sim) return
+      if (!sim || !canSim) return
       if (e.kind === 'item' && tool === 'remove') {
         run(() => api.sim({ op: 'remove', id: e.id }))
       } else if (e.kind === 'belt' && tool === 'place') {
@@ -64,21 +111,28 @@ export default function Sim3D({ snap }: { snap: Snapshot }) {
   const m = snap.motors[0]
 
   return (
-    <div className="mx-auto grid h-full max-w-7xl gap-4 lg:grid-cols-[1fr_340px]">
+    <div className={`mx-auto grid h-full max-w-7xl gap-4 ${editing ? 'lg:grid-cols-[1fr_440px]' : 'lg:grid-cols-[1fr_340px]'}`}>
       {/* viewport */}
-      <section className="card relative flex min-h-[420px] flex-col !p-0 overflow-hidden">
+      <section className={`card relative flex min-h-[420px] flex-col !p-0 overflow-hidden ${editing ? '!border-violet-700' : ''}`}>
         <div ref={host} className="relative min-h-[420px] flex-1" />
         <div className="pointer-events-none absolute left-3 top-3 flex items-center gap-2">
           <StateBadge state={s} />
           <span className="rounded bg-black/50 px-2 py-0.5 text-xs text-zinc-300">{snap.module.id} · {snap.module.type} · {snap.module.length_mm}mm</span>
         </div>
         <div className="pointer-events-none absolute bottom-3 left-3 rounded bg-black/50 px-2 py-1 text-xs text-zinc-300">
-          {sim ? (tool === 'place' ? t('벨트를 클릭하면 물품을 올립니다 (빨간 미리보기 = 자리 없음)') : tool === 'remove' ? t('제거할 물품을 클릭하세요') : t('드래그: 회전 · 휠: 확대 · 우클릭 드래그: 이동'))
+          {editing ? t('클릭: 선택 · 센서 드래그: 설치 위치 · ▶ 핸들 드래그: 길이/폭 · 빈 곳 드래그: 회전') : sim && canSim ? (tool === 'place' ? t('벨트를 클릭하면 물품을 올립니다 (빨간 미리보기 = 자리 없음)') : tool === 'remove' ? t('제거할 물품을 클릭하세요') : t('드래그: 회전 · 휠: 확대 · 우클릭 드래그: 이동'))
+            : sim ? t('드래그: 회전 · 휠: 확대 · 우클릭 드래그: 이동')
             : t('실기 모드: 센서·모터 상태만 표시합니다 (가상 물품은 sim 드라이버에서만)')}
         </div>
         <div className="absolute right-3 top-3 flex gap-1">
-          {(['place', 'remove', 'view'] as Tool[]).map((k) => (
-            <button key={k} disabled={!sim && k !== 'view'} onClick={() => setTool(k)}
+          {canEdit && (
+            <button onClick={editing ? leaveEdit : enterEdit}
+              className={`mr-2 rounded-lg px-3 py-1.5 text-sm font-semibold ${editing ? 'bg-violet-600 text-white' : 'bg-black/50 text-violet-300 hover:bg-violet-900/60'}`}>
+              {editing ? `✓ ${t('편집 종료')}` : `🛠 ${t('설정 편집')}`}
+            </button>
+          )}
+          {!editing && canSim && (['place', 'remove', 'view'] as Tool[]).map((k) => (
+            <button key={k} disabled={(!sim || !canSim) && k !== 'view'} onClick={() => setTool(k)}
               className={`rounded-lg px-3 py-1.5 text-sm ${tool === k ? 'bg-emerald-600 text-white' : 'bg-black/50 text-zinc-300 hover:bg-zinc-800'} disabled:opacity-30`}>
               {t({ place: '올리기', remove: '제거', view: '보기' }[k])}
             </button>
@@ -88,16 +142,24 @@ export default function Sim3D({ snap }: { snap: Snapshot }) {
       </section>
 
       {/* control panel */}
+      {editing ? (
+        <aside className="overflow-auto">
+          <EditPanel draft={draft!} up={up} dirty={dirty} locked={snap.state === 'running' || snap.state === 'manual'} busy={busy} err={err}
+            onSave={() => run(async () => { await api.saveProfile(draft!); await loadDraft() })}
+            onRevert={() => { setDraft(JSON.parse(base)); setSel(null) }}
+            sel={sel} setSel={setSel} armed={armed} setArmed={setArmed} snap={snap} presets={presets} />
+        </aside>
+      ) : (
       <aside className="flex flex-col gap-4 overflow-auto">
         <section className="card space-y-3">
           <span className="label">{t('운전')}</span>
           <ErrorBar err={err} />
-          <div className="grid grid-cols-2 gap-2">
+          <Perm perm="run" className="grid grid-cols-2 gap-2">
             <button className="btn btn-primary" disabled={busy || s !== 'idle'} onClick={() => run(() => api.control('start'))}>▶ {t('운전')}</button>
             <button className="btn btn-ghost" disabled={busy || s !== 'running'} onClick={() => run(() => api.control('stop'))}>■ {t('정지')}</button>
             <button className="btn btn-warn" disabled={busy || !['jam', 'fault', 'estop', 'init'].includes(s)} onClick={() => run(() => api.control('reset'))}>↺ {t('리셋')}</button>
             <button className="btn btn-ghost" disabled={busy || s !== 'running'} onClick={() => run(() => api.control('release'))}>⤴ {t('방출')}</button>
-          </div>
+          </Perm>
           <div className="grid grid-cols-4 gap-2 text-center text-sm">
             <Stat k={t('입고')} v={snap.counts.in} />
             <Stat k={t('출고')} v={snap.counts.out} />
@@ -112,7 +174,7 @@ export default function Sim3D({ snap }: { snap: Snapshot }) {
           )}
         </section>
 
-        {sim ? (
+        {sim && canSim ? (
           <>
             <section className="card space-y-3">
               <span className="label">{t('가상 물품')}</span>
@@ -189,7 +251,7 @@ export default function Sim3D({ snap }: { snap: Snapshot }) {
               </section>
             )}
           </>
-        ) : (
+        ) : sim ? null : (
           <section className="card text-sm text-zinc-400">{t('현재 프로파일에 sim 드라이버가 없습니다. 프로파일 → 템플릿에서 *_sim.yaml 을 불러오면 가상 물품 시뮬레이션을 할 수 있습니다.')}</section>
         )}
 
@@ -206,6 +268,7 @@ export default function Sim3D({ snap }: { snap: Snapshot }) {
           </ul>
         </section>
       </aside>
+      )}
     </div>
   )
 }

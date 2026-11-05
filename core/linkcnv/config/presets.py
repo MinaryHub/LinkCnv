@@ -255,6 +255,18 @@ def lint_profile(raw: dict | Profile) -> list[dict]:
             out.append(_issue("info", f"sensors.{i}.debounce_ms",
                               f"{s.name}: 디바운스 {s.debounce_ms}ms 는 길어 응답이 느려질 수 있습니다."))
 
+    # --- access control
+    au = p.auth
+    if au.enabled:
+        if au.operator_pin == au.developer_pin:
+            out.append(_issue("error", "auth", "운영자 PIN 과 개발자 PIN 이 같습니다 - 모두 개발자로 로그인됩니다."))
+        if (au.operator_pin, au.developer_pin) == ("1234", "9999"):
+            out.append(_issue("warning", "auth", "기본 PIN(1234/9999)을 사용 중입니다. 현장 설치 전에 변경하세요."))
+        for k in ("operator_pin", "developer_pin"):
+            v = getattr(au, k)
+            if v != "••••" and (not v.isdigit() or not 4 <= len(v) <= 8):
+                out.append(_issue("error", f"auth.{k}", f"{k}: 4~8자리 숫자여야 터치 키패드로 입력할 수 있습니다."))
+
     # --- channel collisions (per driver)
     di_use: dict[tuple[str, int], list[str]] = {}
     do_use: dict[tuple[str, int], list[str]] = {}

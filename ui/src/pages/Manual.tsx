@@ -3,8 +3,10 @@ import type { Snapshot } from '../api'
 import { api } from '../api'
 import { Dot, ErrorBar, useAction } from '../components'
 import { useT } from '../i18n'
+import { Perm, useCan } from '../auth'
 
 export default function Manual({ snap }: { snap: Snapshot }) {
+  const can = useCan()
   const t = useT()
   const { busy, err, run } = useAction()
   const [speed, setSpeed] = useState(30)
@@ -16,6 +18,7 @@ export default function Manual({ snap }: { snap: Snapshot }) {
 
   return (
     <div className="mx-auto grid max-w-4xl gap-4 md:grid-cols-2">
+      <Perm perm="manual" className="contents-fieldset">
       <section className="card md:col-span-2 flex items-center gap-4">
         <div>
           <div className="label">{t('모드')}</div>
@@ -73,7 +76,7 @@ export default function Manual({ snap }: { snap: Snapshot }) {
             <li key={s.name} className="flex items-center justify-between py-2 text-sm">
               <span>{s.name} <span className="text-xs text-zinc-500">{s.role}</span></span>
               <div className="flex items-center gap-2">
-                {snap.sim && (
+                {snap.sim && can('sim') && (
                   <>
                     <button className="btn btn-ghost !px-2 !py-1 !text-xs" onClick={() => run(() => api.sim({ op: 'force_di', ch: chOf(snap, s.name), value: true }))}>{t('강제 ON')}</button>
                     <button className="btn btn-ghost !px-2 !py-1 !text-xs" onClick={() => run(() => api.sim({ op: 'force_di', ch: chOf(snap, s.name) }))}>{t('해제')}</button>
@@ -85,6 +88,7 @@ export default function Manual({ snap }: { snap: Snapshot }) {
           ))}
         </ul>
       </section>
+      </Perm>
     </div>
   )
 }

@@ -3,11 +3,13 @@ import type { Snapshot } from '../api'
 import { api } from '../api'
 import { fmtTs, useAction } from '../components'
 import { useT } from '../i18n'
+import { useCan } from '../auth'
 import type { WsEvent } from '../useStatus'
 
 const sev: Record<string, string> = { info: 'bg-sky-700', warning: 'bg-amber-600 text-black', error: 'bg-red-700', critical: 'bg-red-800 animate-pulse' }
 
 export default function Alarms({ snap, live }: { snap: Snapshot; live: WsEvent[] }) {
+  const can = useCan()
   const t = useT()
   const { run } = useAction()
   const [events, setEvents] = useState<{ id: number; ts: number; kind: string; data: any }[]>([])
@@ -22,7 +24,7 @@ export default function Alarms({ snap, live }: { snap: Snapshot; live: WsEvent[]
     <div className="mx-auto grid max-w-5xl gap-4 lg:grid-cols-5">
       <section className="card lg:col-span-2">
         <div className="flex items-center justify-between"><span className="label">{t('활성 알람')}</span>
-          {snap.alarms.length > 0 && <button className="btn btn-warn !px-3 !py-1 !text-sm" onClick={() => run(() => api.control('reset'))}>{t('전체 리셋')}</button>}
+          {snap.alarms.length > 0 && can('run') && <button className="btn btn-warn !px-3 !py-1 !text-sm" onClick={() => run(() => api.control('reset'))}>{t('전체 리셋')}</button>}
         </div>
         {snap.alarms.length === 0 ? <div className="py-8 text-center text-zinc-500">{t('알람 없음')}</div> : (
           <ul className="mt-2 space-y-2">
@@ -31,7 +33,7 @@ export default function Alarms({ snap, live }: { snap: Snapshot; live: WsEvent[]
                 <div className="flex items-center gap-2">
                   <span className={`rounded px-2 py-0.5 text-xs font-bold text-white ${sev[a.severity]}`}>{a.severity}</span>
                   <span className="font-mono text-sm">{a.code}</span>
-                  {!a.acked && <button className="ml-auto text-xs text-zinc-400 hover:text-white" onClick={() => run(() => api.ack(a.code))}>{t('확인')}</button>}
+                  {!a.acked && can('run') && <button className="ml-auto text-xs text-zinc-400 hover:text-white" onClick={() => run(() => api.ack(a.code))}>{t('확인')}</button>}
                 </div>
                 <div className="mt-1 text-sm">{a.message}</div>
                 <div className="text-xs text-zinc-500">{fmtTs(a.ts)}</div>
