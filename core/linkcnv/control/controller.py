@@ -183,6 +183,7 @@ class Controller:
             self.hal_errors = 0
             # reset also clears the belt: tracked items/carriers/zones, and simulated items
             self.seq.reset()
+            self.seq.pending_route = None
             for d in self.drivers.values():
                 if isinstance(d, SimDriver):
                     d.clear_items()
@@ -226,6 +227,13 @@ class Controller:
             else:
                 self.seq.pending_carrier = cid
             return {"carrier": cid}
+        elif n == "route":
+            # upper level / operator: route of the next entering item (None = follow the recipe)
+            if not self.profile.has_diverter:
+                raise RuntimeError("no diverter actuator in profile")
+            v = a.get("divert")
+            self.seq.pending_route = None if v is None else bool(v)
+            return {"pending_route": self.seq.pending_route}
         elif n == "ack":
             self.alarms.ack(a["code"])
         elif n == "sim":
@@ -243,8 +251,11 @@ class Controller:
         op = a.get("op")
         if op == "inject":
             item = s.inject_item(a.get("id"))
-            if a.get("id"):
-                self.seq.pending_carrier = a["id"]   # like a barcode read at entry
+            # like a barcode read at entry; keep an id already reserved (robot place / upper level)
+            if a.get("id") or self.seq.pending_carrier is None:
+                self.seq.pending_carrier = item["id"]
+            if a.get("divert") is not None and self.profile.has_diverter:
+                self.seq.pending_route = bool(a["divert"])
             return item
         if op == "force_di":
             s.force_di(int(a["ch"]), a.get("value"))
@@ -315,7 +326,8 @@ class Controller:
             exit_ = self._role_value(SensorRole.exit)
             running = any(self._motor_cmd.get(m.name, (False,))[0] for m in self.profile.motors)
             out = self.seq.step(entry, exit_, running,
-                                self._role_value(SensorRole.accel), self._role_value(SensorRole.decel))
+                                self._role_value(SensorRole.accel), self._role_value(SensorRole.decel),
+                                self._role_value(SensorRole.divert))
             if out.jam:
                 self.sm.fire(Event.jam)
                 self.alarms.raise_("JAM", f"Jam detected ({out.jam})", "error", reason=out.jam)
@@ -327,6 +339,8 @@ class Controller:
                 for a in self.profile.actuators:
                     if a.kind == "stopper":
                         await self._write_do(a.name, out.stopper)
+                    elif a.kind == "diverter" and self.profile.sensors_by_role(SensorRole.divert):
+                        await self._write_do(a.name, out.divert)
         elif st == State.manual:
             for m in self.profile.motors:
                 if m.name in self._manual_motor:
@@ -443,6 +457,15 @@ class Controller:
             "sensors": [{"name": s.name, "role": s.role, "value": self.sensors.get(s.name),
                          "pos_mm": p.sensor_pos_mm(s)} for s in p.sensors],
             "zone": self.seq.zone,
+            "divert": {
+                "enabled": p.has_diverter,
+                "has_sensor": bool(p.sensors_by_role(SensorRole.divert)),
+                "pos_mm": p.divert_pos_mm(),
+                "mode": p.recipe.divert_mode,
+                "pending": self.seq.pending_route,
+                "active": self.seq.divert,
+                "last": self.seq.last_diverted,
+            },
             "outputs": [{"name": a.name, "kind": a.kind, "value": self.outputs.get(a.name, False)}
                         for a in p.actuators],
             "motors": [{"name": m.name, **self.motors.get(m.name, MotorStatus()).__dict__}
@@ -462,6 +485,7 @@ class Controller:
             "diag": self.diag.snapshot() if self.diag else {},
             "auth_enabled": self.profile.auth.enabled,
             "carriers": list(self.seq.carriers),
+            "routes": list(self.seq.routes),
             "exit_carrier": self.seq.exit_carrier,
             "sim": next((d.snapshot() for d in self.drivers.values() if isinstance(d, SimDriver)), None),
             "ts": time.time(),

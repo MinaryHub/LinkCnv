@@ -51,6 +51,10 @@ export default function Conveyor3D({ snap, className = "h-[280px] sm:h-[340px]" 
   const accelPos = firstPos('accel')
   const decelPos = firstPos('decel')
   const alarmState = ['jam', 'fault', 'estop'].includes(snap.state)
+  const dv = snap.divert
+  const divPos = dv?.pos_mm ?? lenMm * 0.66
+  // route per tracked item (carrier id -> divert?)
+  const routeOf = new Map((snap.carriers ?? []).map((c, i) => [c, !!snap.routes?.[i]]))
 
   // ---- scene scale (px)
   const L = Math.max(260, Math.min(cw * 0.66, 680))
@@ -131,8 +135,10 @@ export default function Conveyor3D({ snap, className = "h-[280px] sm:h-[340px]" 
     ['--d' as any]: `${p}px`,
     animation: running ? `lc-slide ${(stripeDur * p) / P}s linear infinite${rev ? ' reverse' : ''}` : undefined,
   })
+  const divX = toX(divPos)
   const ctx: DeckCtx = { L, W, Z, T, lenMm, slide, beltTip: tip(beltTip), alarm: alarmState,
-    diverterOn: !!diverterOut?.value, tiltOn: !!diverterOut?.value }
+    diverterOn: !!diverterOut?.value, tiltOn: !!diverterOut?.value, divX }
+  const routed = type === 'diverter' || type === 'tilt'
   const typeLbl = lbl(TYPE_LABEL[type] ?? type)
 
   return (
@@ -211,14 +217,26 @@ export default function Conveyor3D({ snap, className = "h-[280px] sm:h-[340px]" 
         {/* items */}
         {snap.sim?.items.map((it) => {
           const s = Math.max(16, Math.min(W * 0.5, 240 * k))
-          const x = Math.max(0, Math.min(L - s, (it.pos_mm / lenMm) * L - s / 2))
+          const onBranch = it.branch_mm != null
+          const willDivert = onBranch || routeOf.get(it.id) === true
+          let x = Math.max(0, Math.min(L - s, (it.pos_mm / lenMm) * L - s / 2)), y = (W - s) / 2, z = Z
+          if (onBranch) {
+            const b = it.branch_mm! * k
+            if (type === 'tilt') {                     // slides off the side of the tilted tray and drops
+              x = divX - s / 2; y = (W - s) / 2 + b; z = Math.max(4, Z - Math.max(0, b - W / 2) * 0.9)
+            } else {                                   // pushed onto the branch belt
+              const p = branchPoint(L, W, divX, b)
+              x = p.x - s / 2; y = p.y - s / 2
+            }
+          }
           return (
-            <Box key={it.id} x={x} y={(W - s) / 2} z={Z} w={s} d={s} h={s * 0.6} c="#f59e0b" anim
+            <Box key={it.id} x={x} y={y} z={z} w={s} d={s} h={s * 0.6} c={willDivert && routed ? '#f472b6' : '#f59e0b'} anim
               tip={tip(<TipBody title={`${lbl('물품')} · ${it.id}`} rows={[
-                [lbl('위치'), `${it.pos_mm.toFixed(0)} / ${lenMm} mm`],
+                [lbl('위치'), onBranch ? `${lbl('분기 라인')} ${it.branch_mm!.toFixed(0)} mm` : `${it.pos_mm.toFixed(0)} / ${lenMm} mm`],
                 [lbl('진행률'), `${Math.round((it.pos_mm / lenMm) * 100)}%`],
+                ...(routed ? [[lbl('경로'), lbl(willDivert ? '분기' : '직진')] as [string, string]] : []),
               ]} />)}
-              top={<div className="flex h-full items-center justify-center text-[9px] font-bold text-black/80">{it.id}</div>} />
+              top={<div className="flex h-full items-center justify-center text-[9px] font-bold text-black/80">{willDivert && routed ? '↘' : ''}{it.id}</div>} />
           )
         })}
         </div>
@@ -229,7 +247,7 @@ export default function Conveyor3D({ snap, className = "h-[280px] sm:h-[340px]" 
         <span className="mr-1 rounded bg-zinc-800/90 px-1.5 py-0.5 font-semibold text-zinc-200">{typeLbl}</span>
         {lenMm}×{widMm}mm
         {type === 'lift' && liftOut && <span className={`ml-2 rounded px-1.5 py-0.5 font-semibold ${liftOut.value ? 'bg-emerald-600 text-white' : 'bg-zinc-800 text-zinc-300'}`}>{lbl(liftOut.value ? '리프트 상승' : '리프트 하강')}</span>}
-        {type === 'diverter' && diverterOut && <span className={`ml-2 rounded px-1.5 py-0.5 font-semibold ${diverterOut.value ? 'bg-amber-500 text-black' : 'bg-zinc-800 text-zinc-300'}`}>{lbl(diverterOut.value ? '분기' : '직진')}</span>}
+        {routed && diverterOut && <span className={`ml-2 rounded px-1.5 py-0.5 font-semibold ${diverterOut.value ? 'bg-amber-500 text-black' : 'bg-zinc-800 text-zinc-300'}`}>{lbl(diverterOut.value ? '분기' : '직진')}</span>}
         {zones.length > 0 && (
           <span className="ml-2 rounded px-1.5 py-0.5 font-semibold text-white" style={{ background: zone === 'normal' ? '#3f3f46' : ZONE_COLOR[zone] }}>
             {lbl(ZONE_LABEL[zone])} {curSpeed.toFixed(0)}%
@@ -252,8 +270,8 @@ export default function Conveyor3D({ snap, className = "h-[280px] sm:h-[340px]" 
 
 const ZONE_COLOR: Record<string, string> = { accel: '#0ea5e9', decel: '#a855f7' }
 const ZONE_LABEL: Record<string, string> = { normal: '정상 구간', accel: '가속 구간', decel: '감속 구간' }
-const ROLE_TAG: Record<string, string> = { entry: 'IN', exit: 'OUT', mid: 'MID', accel: 'ACC', decel: 'DEC' }
-const ROLE_COLOR: Record<string, string> = { entry: '#34d399', exit: '#34d399', mid: '#e4e4e7', accel: '#38bdf8', decel: '#c084fc' }
+const ROLE_TAG: Record<string, string> = { entry: 'IN', exit: 'OUT', mid: 'MID', accel: 'ACC', decel: 'DEC', divert: 'DIV' }
+const ROLE_COLOR: Record<string, string> = { entry: '#34d399', exit: '#34d399', mid: '#e4e4e7', accel: '#38bdf8', decel: '#c084fc', divert: '#f472b6' }
 
 const TYPE_LABEL: Record<string, string> = {
   belt: '벨트', roller: '롤러', chain: '체인', tilt: '틸트 트레이', diverter: '분기', lift: '리프트', custom: '사용자 정의',
@@ -264,16 +282,32 @@ type DeckCtx = {
   L: number; W: number; Z: number; T: number; lenMm: number
   slide: (p: number) => CSSProperties; beltTip: Tip; alarm: boolean
   diverterOn: boolean; tiltOn: boolean
+  divX: number            // where items leave the main line (px)
 }
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
 /** Diverter branch geometry: leaves the front edge (y=W) at xd, angled DIV_ANG toward the exit. */
 const DIV_ANG = 40
-function divGeo(L: number, W: number) {
+function divGeo(L: number, W: number, divX: number) {
   const rad = (DIV_ANG * Math.PI) / 180
-  const xd = L * 0.66, bw = W * 0.8
+  const bw = W * 0.8
+  // arm tip lands mid-mouth; choose xd so the arm crosses the belt centre at divX
+  const xd = Math.min(L - 4, divX + bw / Math.sin(rad) / 2 + (W / 2 - 6) / Math.tan(rad))
   const back = bw / Math.tan(rad)          // how far the far edge must start behind xd to meet the rail
   const mouth = bw / Math.sin(rad)         // opening length along the front rail
   return { rad, xd, bw, bl: W * 1.5, back, mouth }
+}
+/** World position of an item `b` px along the diverter branch: starts on the main belt centre at
+    divX and blends onto the branch centre line (as if pushed by the arm). */
+function branchPoint(L: number, W: number, divX: number, b: number) {
+  const g = divGeo(L, W, divX)
+  const c = Math.cos(g.rad), s = Math.sin(g.rad)
+  // branch centre line: P0 + t*u
+  const p0x = g.xd - (g.bw / 2) * s, p0y = W + (g.bw / 2) * c
+  const t0 = (divX - p0x) * c + (W / 2 - p0y) * s
+  const q = (t: number) => ({ x: p0x + t * c, y: p0y + t * s })
+  const q0 = q(t0), qb = q(t0 + b)
+  const f = Math.max(0, 1 - b / (W * 0.9))
+  return { x: qb.x + (divX - q0.x) * f, y: qb.y + (W / 2 - q0.y) * f }
 }
 const BELT_BG = (p: number) => `repeating-linear-gradient(90deg, #3f3f46 0 3px, #2b2b30 3px ${p}px)`
 
@@ -337,7 +371,7 @@ function Deck({ type, c }: { type: string; c: DeckCtx }) {
         <>
           <Box x={0} y={4} z={Z - T} w={L} d={W - 8} h={T - 7} c="#18181b" tip={c.beltTip} />
           {Array.from({ length: n }, (_, i) => {
-            const tilted = c.tiltOn && i === n - 1
+            const tilted = c.tiltOn && i === Math.min(n - 1, Math.floor(c.divX / tp))
             return (
               <div key={i} className="absolute left-0 top-0" style={{
                 transformStyle: 'preserve-3d', transformOrigin: `0 ${W / 2}px 0`, transition: 'transform .5s ease-in-out',
@@ -353,7 +387,7 @@ function Deck({ type, c }: { type: string; c: DeckCtx }) {
       )
     }
     case 'diverter': {
-      const g = divGeo(L, W)
+      const g = divGeo(L, W, c.divX)
       return (
         <>
           <Belt x={0} y={0} w={L} d={W} c={c} alarm={c.alarm} />
@@ -389,7 +423,7 @@ function Rails({ type, c, id }: { type: string; c: DeckCtx; id: string }) {
   const h = type === 'roller' || type === 'chain' ? T + 10 : T + 7
   const label = <div className="flex h-full items-center justify-between px-3 text-[9px] font-bold text-zinc-300"><span>IN</span><span>{id}</span><span>OUT</span></div>
   if (type === 'diverter') {
-    const g = divGeo(L, W)
+    const g = divGeo(L, W, c.divX)
     const gap0 = g.xd - g.mouth
     return (
       <>
@@ -436,7 +470,7 @@ function Supports({ type, c, lift }: { type: string; c: DeckCtx; lift: number })
 /** Swing arm: parked along the back rail, swings across the belt toward the branch when ON. */
 function Diverter({ c, out, tip }: { c: DeckCtx; out?: { value: boolean }; tip: Tip }) {
   const { L, W, Z } = c
-  const g = divGeo(L, W)
+  const g = divGeo(L, W, c.divX)
   const ang = DIV_ANG, rad = g.rad
   // arm tip lands mid-way along the rail opening
   const tx = g.xd - g.mouth * 0.5, ty = W - 6

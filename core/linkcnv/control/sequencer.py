@@ -13,12 +13,20 @@ Rules (all driven by recipe + sensor roles, no conveyor-specific code):
          (until that item reaches the decel sensor, or the exit if there is none)
        - decel sensor rising edge -> run at decel_speed_pct until that item leaves the exit
        - decel wins over accel; zones are counted per item so several items can overlap
+  * Routing (diverter / tilt, needs a `diverter` actuator + `divert` role sensor):
+       - each item gets a route when it enters: recipe.divert_mode, or an explicit
+         per-item flag (`pending_route`, from the API / UI / upper level)
+       - divert sensor rising edge: the next item to reach the diverter is looked up;
+         divert -> diverter output ON; straight -> output OFF
+       - divert sensor falling edge of a diverted item: it left on the branch -> removed
+         from tracking (counts["divert"]), output stays ON for divert_hold_ms
 Phase 2 hook: `downstream_ready` callable; when False items are held at exit.
 """
 from __future__ import annotations
 
 import time
 from dataclasses import dataclass, field
+from fnmatch import fnmatchcase
 
 from ..config.schema import Profile, Recipe
 
@@ -33,6 +41,7 @@ class SeqOutputs:
     items_in_transit: int = 0
     item_at_exit: bool = False
     zone: str = "normal"           # normal | accel | decel
+    divert: bool = False           # diverter output
 
 
 @dataclass
@@ -46,7 +55,7 @@ class Sequencer:
     _exit_arrived_at: float | None = None
     _last_item_seen: float = field(default_factory=time.monotonic)
     _holding: bool = False
-    counts: dict = field(default_factory=lambda: {"in": 0, "out": 0, "jams": 0})
+    counts: dict = field(default_factory=lambda: {"in": 0, "out": 0, "jams": 0, "divert": 0})
     carriers: list[str] = field(default_factory=list)   # ids of items in transit (FIFO)
     pending_carrier: str | None = None                   # id offered by link for next entry
     exit_carrier: str | None = None                      # id currently at exit
@@ -55,6 +64,15 @@ class Sequencer:
     _accel_n: int = 0              # items currently in the accel zone
     _decel_n: int = 0              # items currently in the decel zone
     zone: str = "normal"
+    divert: bool = False                                 # diverter output this cycle
+    routes: list[bool] = field(default_factory=list)     # per item in transit: True = divert (FIFO)
+    pending_route: bool | None = None                    # route for the next entering item (overrides mode)
+    last_diverted: str | None = None
+    _prev_div: bool = False
+    _past_div: int = 0             # items at the head of the FIFO that already passed the diverter straight
+    _div_idx: int | None = None    # FIFO index of the item being diverted right now
+    _div_off_at: float | None = None
+    _alt_n: int = 0
 
     def reset(self) -> None:
         self._in_transit.clear()
@@ -69,6 +87,32 @@ class Sequencer:
         self._prev_accel = self._prev_decel = False
         self._accel_n = self._decel_n = 0
         self.zone = "normal"
+        # pending_route is kept on purpose: an operator may flag the next item before pressing start
+        self.routes.clear()
+        self.divert = False
+        self._prev_div = False
+        self._past_div = 0
+        self._div_idx = None
+        self._div_off_at = None
+
+    def _decide_route(self, carrier: str) -> bool:
+        r = self.profile.recipe
+        if not self.profile.has_diverter:
+            self.pending_route = None
+            return False
+        if self.pending_route is not None:
+            v, self.pending_route = self.pending_route, None
+            return v
+        m = r.divert_mode
+        if m == "all":
+            return True
+        if m == "alternate":
+            self._alt_n += 1
+            return self._alt_n % 2 == 0
+        if m == "pattern":
+            pats = [x.strip() for x in r.divert_pattern.split(",") if x.strip()]
+            return any(fnmatchcase(carrier, p) for p in pats)
+        return False
 
     @property
     def holding(self) -> bool:
@@ -79,7 +123,8 @@ class Sequencer:
         self._last_item_seen = time.monotonic()
 
     def step(self, entry: bool | None, exit_: bool | None, motor_running: bool,
-             accel: bool | None = None, decel: bool | None = None) -> SeqOutputs:
+             accel: bool | None = None, decel: bool | None = None,
+             divert: bool | None = None) -> SeqOutputs:
         r: Recipe = self.profile.recipe
         now = time.monotonic()
         out = SeqOutputs(direction=r.direction, speed_pct=r.speed_pct)
@@ -88,7 +133,9 @@ class Sequencer:
         if entry is not None:
             if entry and not self._prev_entry:
                 self._in_transit.append(now)
-                self.carriers.append(self.pending_carrier or f"C{int(time.time()*1000)%1000000}")
+                cid = self.pending_carrier or f"C{int(time.time()*1000)%1000000}"
+                self.carriers.append(cid)
+                self.routes.append(self._decide_route(cid))
                 self.pending_carrier = None
                 self.counts["in"] += 1
             self._prev_entry = entry
@@ -105,6 +152,32 @@ class Sequencer:
                 self._decel_n += 1
                 self._accel_n = max(0, self._accel_n - 1)
             self._prev_decel = decel
+        # --- routing at the diverter
+        if divert is not None:
+            if divert and not self._prev_div:
+                idx = self._past_div
+                if idx < len(self.routes) and self.routes[idx]:
+                    self._div_idx = idx            # this item leaves on the branch
+                    self._div_off_at = None
+                elif idx < len(self.routes):
+                    self._past_div += 1            # goes straight: arm must be out of the way
+                    self._div_off_at = None
+            if not divert and self._prev_div and self._div_idx is not None:
+                i = self._div_idx
+                if i < len(self._in_transit):
+                    self._in_transit.pop(i)
+                    self.last_diverted = self.carriers.pop(i) if i < len(self.carriers) else None
+                    self.routes.pop(i)
+                self.counts["divert"] += 1
+                self._div_idx = None
+                self._div_off_at = now + r.divert_hold_ms / 1000
+                # a diverted item never reaches the zones after the diverter
+                self._accel_n = min(self._accel_n, len(self._in_transit))
+                self._decel_n = min(self._decel_n, len(self._in_transit))
+            self._prev_div = divert
+        self.divert = self._div_idx is not None or (self._div_off_at is not None and now < self._div_off_at)
+        out.divert = self.divert
+
         exit_rise = bool(exit_) and not self._prev_exit
         exit_fall = exit_ is not None and not exit_ and self._prev_exit
 
@@ -114,6 +187,12 @@ class Sequencer:
                 # item arrived at exit
                 if self._in_transit:
                     self._in_transit.pop(0)
+                if self.routes:
+                    self.routes.pop(0)
+                if self._past_div:
+                    self._past_div -= 1
+                if self._div_idx:
+                    self._div_idx -= 1
                 self.exit_carrier = self.carriers.pop(0) if self.carriers else None
                 self._exit_arrived_at = now
                 self._exit_since = now
@@ -162,7 +241,7 @@ class Sequencer:
             self._accel_n = max(0, self._accel_n - 1)
         if exit_fall:
             self._decel_n = max(0, self._decel_n - 1)
-        if entry is not None and not self._in_transit and not exit_ and not entry                 and not accel and not decel:
+        if entry is not None and not self._in_transit and not exit_ and not entry                 and not accel and not decel and not divert:
             self._accel_n = self._decel_n = 0       # belt empty: drop stale zone state
         self.zone = "decel" if self._decel_n else "accel" if self._accel_n else "normal"
         out.zone = self.zone

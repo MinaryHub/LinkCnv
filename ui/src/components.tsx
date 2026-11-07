@@ -38,6 +38,7 @@ const DOT_ON: Record<string, string> = {
   red: 'bg-red-500 shadow-[0_0_8px] shadow-red-500/60',
   sky: 'bg-sky-400 shadow-[0_0_8px] shadow-sky-400/60',
   violet: 'bg-violet-400 shadow-[0_0_8px] shadow-violet-400/60',
+  pink: 'bg-pink-400 shadow-[0_0_8px] shadow-pink-400/60',
 }
 export function Dot({ on, color = 'emerald' }: { on: boolean | null | undefined; color?: string }) {
   const cls = on == null ? 'bg-zinc-700/60' : on ? DOT_ON[color] ?? DOT_ON.emerald : 'bg-zinc-700'

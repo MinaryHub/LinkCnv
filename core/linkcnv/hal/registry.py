@@ -47,4 +47,9 @@ def build_drivers(profile: Profile) -> dict[str, Driver]:
             d.params.setdefault("stopper_chs", [a.do for a in profile.actuators
                                                 if a.driver == d.name and a.kind == "stopper"])
             d.length_mm = float(d.params.get("length_mm", profile.module.length_mm))
+            d.diverter_chs = [a.do for a in profile.actuators if a.driver == d.name and a.kind == "diverter"]
+            if d.diverter_chs:
+                d.divert_pos = profile.divert_pos_mm()
+                w = float(profile.module.width_mm)
+                d.branch_len_mm = float(d.params.get("branch_len_mm", w * (1.0 if profile.module.type == "tilt" else 1.6)))
     return drivers

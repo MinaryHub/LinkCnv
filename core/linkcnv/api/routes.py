@@ -76,6 +76,19 @@ async def set_carrier(req: CarrierReq, _role: str = require("operator")) -> dict
         raise _err(e)
 
 
+class RouteReq(BaseModel):
+    divert: bool | None = None
+
+
+@router.post("/control/route")
+async def set_route(req: RouteReq, _role: str = require("operator")) -> dict:
+    """Route for the next entering item: true = branch, false = straight, null = follow recipe."""
+    try:
+        return await ctx().controller.send("route", divert=req.divert)
+    except Exception as e:  # noqa: BLE001
+        raise _err(e)
+
+
 # ---------------------------------------------------------------- io
 class DoReq(BaseModel):
     value: bool
@@ -166,6 +179,7 @@ class SimReq(BaseModel):
     motor: str | None = None
     code: int | None = None
     pressed: bool | None = None
+    divert: bool | None = None
 
 
 @router.post("/sim")

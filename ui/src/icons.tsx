@@ -34,6 +34,7 @@ const P: Record<string, string> = {
   wifiOff: 'M2 2l20 20M8.5 16.4a6 6 0 0 1 7 0M5 12.6a11 11 0 0 1 5.2-2.5M19 12.6a11 11 0 0 0-2.5-1.6M1.4 9a16 16 0 0 1 4.7-2.9M10.7 5.1A16 16 0 0 1 22.6 9M12 20h.01',
   chevL: 'M15 18l-6-6 6-6',
   chevR: 'M9 18l6-6-6-6',
+  split: 'M3 6h7l4 6h7M14 12l-4 6H3M18 9l3 3-3 3',
 }
 export type IconName = keyof typeof P
 

@@ -3,12 +3,14 @@ import type { Profile, Snapshot } from '../api'
 import { api } from '../api'
 import { ErrorBar, Switch, useAction } from '../components'
 import { Icon, type IconName } from '../icons'
+import { DIVERT_MODE } from './Dashboard'
 import { useT } from '../i18n'
 import { TipBody, useHelp, useTip } from '../tooltip'
 
 const DRIVER_KINDS = ['sim', 'gpio', 'modbus_rtu', 'modbus_tcp']
-const ROLES = ['entry', 'exit', 'mid', 'accel', 'decel', 'estop', 'overload', 'home', 'generic']
-const POINT_ROLES = ['entry', 'exit', 'mid', 'accel', 'decel']
+const ROLES = ['entry', 'exit', 'mid', 'accel', 'decel', 'divert', 'estop', 'overload', 'home', 'generic']
+const POINT_ROLES = ['entry', 'exit', 'mid', 'accel', 'decel', 'divert']
+const DIVERT_MODES = ['off', 'all', 'alternate', 'pattern', 'command']
 const ACT_KINDS = ['stopper', 'lift', 'diverter', 'lamp', 'generic']
 const TYPES = ['belt', 'roller', 'chain', 'tilt', 'diverter', 'lift', 'custom']
 
@@ -33,6 +35,7 @@ export default function ProfilePage({ snap }: { snap: Snapshot }) {
   })
   const locked = snap.state === 'running' || snap.state === 'manual'
   const driverNames = (p.drivers ?? []).map((d: any) => d.name)
+  const hasDiverter = p.actuators.some((a: any) => a.kind === 'diverter')
   const dirty = raw ? rawText !== JSON.stringify(JSON.parse(orig || 'null'), null, 2) : JSON.stringify(p) !== orig
 
   return (
@@ -78,11 +81,14 @@ export default function ProfilePage({ snap }: { snap: Snapshot }) {
               <F label="ID"><input className="input" value={p.module.id} onChange={(e) => up((d) => (d.module.id = e.target.value))} /></F>
               <F label="이름"><input className="input" value={p.module.name} onChange={(e) => up((d) => (d.module.name = e.target.value))} /></F>
               <F label="타입"><select className="input" value={p.module.type} onChange={(e) => up((d) => (d.module.type = e.target.value))}>{TYPES.map((t) => <option key={t}>{t}</option>)}</select></F>
+              <F label="폭(mm)"><input className="input" type="number" value={p.module.width_mm ?? 500} onChange={(e) => up((d) => (d.module.width_mm = +e.target.value))} /></F>
               <F label="길이(mm)"><input className="input" type="number" value={p.module.length_mm} onChange={(e) => up((d) => (d.module.length_mm = +e.target.value))} /></F>
               <F label="제어주기(ms)"><input className="input" type="number" value={p.control_period_ms} onChange={(e) => up((d) => (d.control_period_ms = +e.target.value))} /></F>
               <F label="워치독(ms)"><input className="input" type="number" value={p.watchdog_ms} onChange={(e) => up((d) => (d.watchdog_ms = +e.target.value))} /></F>
             </Grid>
           </Section>
+
+          <TypeIo p={p} up={up} />
 
           <Section title="드라이버 (I/O 버스)" onAdd={() => up((d) => d.drivers.push({ name: `drv${d.drivers.length + 1}`, kind: 'gpio', params: {} }))}>
             {p.drivers.map((dr: any, i: number) => (
@@ -120,7 +126,7 @@ export default function ProfilePage({ snap }: { snap: Snapshot }) {
                 <F label="디바운스(ms)"><input className="input" type="number" value={s.debounce_ms} onChange={(e) => up((d) => (d.sensors[i].debounce_ms = +e.target.value))} /></F>
                 {POINT_ROLES.includes(s.role) && (
                   <F label="위치(mm)"><input className="input" type="number" min={0} max={p.module.length_mm}
-                    placeholder={String(s.role === 'entry' ? 0 : s.role === 'exit' ? p.module.length_mm : p.module.length_mm / 2)}
+                    placeholder={String(s.role === 'entry' ? 0 : s.role === 'exit' ? p.module.length_mm : s.role === 'divert' ? Math.round(divertPos(p)) : p.module.length_mm / 2)}
                     value={s.pos_mm ?? ''} onChange={(e) => up((d) => (d.sensors[i].pos_mm = e.target.value === '' ? null : +e.target.value))} /></F>
                 )}
               </Row>
@@ -134,6 +140,10 @@ export default function ProfilePage({ snap }: { snap: Snapshot }) {
                 <F label="드라이버"><DrvSel v={a.driver} names={driverNames} onChange={(v) => up((d) => (d.actuators[i].driver = v))} /></F>
                 <F label="DO 채널"><input className="input" type="number" value={a.do} onChange={(e) => up((d) => (d.actuators[i].do = +e.target.value))} /></F>
                 <F label="종류" h="act.kind"><select className="input" value={a.kind} onChange={(e) => up((d) => (d.actuators[i].kind = e.target.value))}>{ACT_KINDS.map((k) => <option key={k}>{k}</option>)}</select></F>
+                {a.kind === 'diverter' && (
+                  <F label="분기 위치(mm)"><input className="input" type="number" min={0} max={p.module.length_mm} placeholder={String(Math.round(divertPos({ ...p, actuators: [] })))}
+                    value={a.pos_mm ?? ''} onChange={(e) => up((d) => (d.actuators[i].pos_mm = e.target.value === '' ? null : +e.target.value))} /></F>
+                )}
               </Row>
             ))}
           </Section>
@@ -187,7 +197,7 @@ export default function ProfilePage({ snap }: { snap: Snapshot }) {
             </Row>
           </Section>
 
-          <Section title="레시피" onAdd={() => up((d) => (d.recipes[`recipe${Object.keys(d.recipes).length + 1}`] = { speed_pct: 50, direction: 'fwd', jam_timeout_ms: 8000, release_delay_ms: 0, stop_at_exit: false, idle_stop_ms: 0, accel_speed_pct: 100, decel_speed_pct: 30 }))}>
+          <Section title="레시피" onAdd={() => up((d) => (d.recipes[`recipe${Object.keys(d.recipes).length + 1}`] = { speed_pct: 50, direction: 'fwd', jam_timeout_ms: 8000, release_delay_ms: 0, stop_at_exit: false, idle_stop_ms: 0, accel_speed_pct: 100, decel_speed_pct: 30, divert_mode: 'off', divert_pattern: '', divert_hold_ms: 300 }))}>
             {Object.entries(p.recipes).map(([name, r]: [string, any]) => (
               <Row key={name} onDel={Object.keys(p.recipes).length > 1 && name !== p.active_recipe ? () => up((d) => delete d.recipes[name]) : undefined}>
                 <F label="이름"><input className="input" value={name} onChange={(e) => up((d) => { const v = d.recipes[name]; delete d.recipes[name]; d.recipes[e.target.value] = v; if (d.active_recipe === name) d.active_recipe = e.target.value })} /></F>
@@ -199,6 +209,13 @@ export default function ProfilePage({ snap }: { snap: Snapshot }) {
                 <F label="가속 속도 %"><input className="input" type="number" min={0} max={100} value={r.accel_speed_pct ?? 100} onChange={(e) => up((d) => (d.recipes[name].accel_speed_pct = +e.target.value))} /></F>
                 <F label="감속 속도 %"><input className="input" type="number" min={0} max={100} value={r.decel_speed_pct ?? 30} onChange={(e) => up((d) => (d.recipes[name].decel_speed_pct = +e.target.value))} /></F>
                 <F label="무부하 정지(ms)"><input className="input" type="number" value={r.idle_stop_ms} onChange={(e) => up((d) => (d.recipes[name].idle_stop_ms = +e.target.value))} /></F>
+                {hasDiverter && (<>
+                  <F label="분기 모드"><select className="input" value={r.divert_mode ?? 'off'} onChange={(e) => up((d) => (d.recipes[name].divert_mode = e.target.value))}>{DIVERT_MODES.map((m) => <option key={m} value={m}>{t(DIVERT_MODE[m])}</option>)}</select></F>
+                  {(r.divert_mode ?? 'off') === 'pattern' && (
+                    <F label="분기 ID 패턴"><input className="input" placeholder="B*, RET-*" value={r.divert_pattern ?? ''} onChange={(e) => up((d) => (d.recipes[name].divert_pattern = e.target.value))} /></F>
+                  )}
+                  <F label="분기 유지(ms)"><input className="input" type="number" min={0} value={r.divert_hold_ms ?? 300} onChange={(e) => up((d) => (d.recipes[name].divert_hold_ms = +e.target.value))} /></F>
+                </>)}
                 <F label="활성" h="recipe.active"><label className="flex h-9 items-center gap-2 text-sm"><input type="radio" checked={p.active_recipe === name} onChange={() => up((d) => (d.active_recipe = name))} /> {t('기본')}</label></F>
               </Row>
             ))}
@@ -264,4 +281,51 @@ function JsonInput({ value, onChange }: { value: any; onChange: (v: any) => void
   useEffect(() => { setTxt(JSON.stringify(value ?? {})) }, [value])
   return <input className={`input font-mono text-xs ${bad ? '!border-red-500' : ''}`} value={txt}
     onChange={(e) => { setTxt(e.target.value); try { onChange(JSON.parse(e.target.value)); setBad(false) } catch { setBad(true) } }} />
+}
+
+/* ------------------------------------------------------------------ type-specific I/O */
+/** Default divert position (mirrors Profile.divert_pos_mm in the backend). */
+function divertPos(p: Profile): number {
+  const L = Number(p.module.length_mm)
+  const a = p.actuators.find((x: any) => x.kind === 'diverter' && x.pos_mm != null)
+  if (a) return Math.min(Number(a.pos_mm), L)
+  if (p.module.type === 'tilt') { const n = Math.max(4, Math.min(20, Math.round(L / 350))); return L - L / n / 2 }
+  return L * 0.66
+}
+
+/** What each conveyor type needs on top of a plain belt, so its control features work. */
+const TYPE_IO: Record<string, { act?: { kind: string; name: string }; sensor?: { role: string; name: string }; note: string }> = {
+  diverter: { act: { kind: 'diverter', name: 'diverter' }, sensor: { role: 'divert', name: 'div_pe' },
+    note: '분기 암 출력(diverter)과 분기 위치 센서(divert)가 있어야 물품별로 직진/분기를 제어합니다.' },
+  tilt: { act: { kind: 'diverter', name: 'tilt' }, sensor: { role: 'divert', name: 'div_pe' },
+    note: '트레이 틸트 출력(diverter)과 틸트 위치 센서(divert)가 있어야 물품별로 배출을 제어합니다.' },
+  lift: { act: { kind: 'lift', name: 'lift' }, note: '리프트 상승/하강 출력(lift)이 필요합니다. 수동조작에서 동작시킬 수 있습니다.' },
+}
+
+function TypeIo({ p, up }: { p: Profile; up: (fn: (d: Profile) => void) => void }) {
+  const t = useT()
+  const need = TYPE_IO[p.module.type]
+  if (!need) return null
+  const hasAct = !need.act || p.actuators.some((a: any) => a.kind === need.act!.kind)
+  const hasSensor = !need.sensor || p.sensors.some((s: any) => s.role === need.sensor!.role)
+  if (hasAct && hasSensor) return null
+  const add = () => up((d) => {
+    const drv = d.drivers[0]?.name ?? 'sim'
+    const free = (used: number[]) => { let c = 0; while (used.includes(c)) c++; return c }
+    const uniq = (base: string, names: string[]) => { let n = base, k = 2; while (names.includes(n)) n = `${base}${k++}`; return n }
+    if (!hasAct) d.actuators.push({ name: uniq(need.act!.name, d.actuators.map((a: any) => a.name)), driver: drv,
+      do: free(d.actuators.filter((a: any) => a.driver === drv).map((a: any) => a.do)), kind: need.act!.kind, default_on: false })
+    if (!hasSensor) d.sensors.push({ name: uniq(need.sensor!.name, d.sensors.map((s: any) => s.name)), driver: drv,
+      di: free(d.sensors.filter((s: any) => s.driver === drv).map((s: any) => s.di)), role: need.sensor!.role, nc: false, debounce_ms: 20, pos_mm: null })
+  })
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-xl bg-amber-500/10 px-4 py-3 text-sm text-amber-200 ring-1 ring-inset ring-amber-500/30">
+      <Icon name="alert" size={18} />
+      <div className="min-w-0 flex-1">
+        <div className="font-semibold">{t('타입')} {p.module.type}: {t('필요한 I/O가 빠져 있습니다')}</div>
+        <div className="text-amber-200/75">{t(need.note)}</div>
+      </div>
+      <button className="btn btn-sm btn-warn" onClick={add}><Icon name="plus" size={15} />{t('필요 I/O 추가')}</button>
+    </div>
+  )
 }

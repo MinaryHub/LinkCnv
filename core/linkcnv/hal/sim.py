@@ -31,6 +31,11 @@ class SimDriver(Driver):
         self.exit_ch: int | None = params.get("exit_ch")
         self.estop_ch: int | None = params.get("estop_ch")
         self.point_chs: dict[int, float] = {}   # DI channel -> position (mm) of other point sensors
+        # diverter: items crossing divert_pos while any diverter output is ON leave on the branch
+        self.diverter_chs: list[int] = []
+        self.divert_pos: float | None = None
+        self.branch_len_mm: float = float(params.get("branch_len_mm", 800))
+        self.diverted = 0
         self.forced_di: dict[int, bool] = {}   # manual overrides from UI
         self._last = time.monotonic()
         self.released: list[dict] = []        # items that left the exit end
@@ -118,24 +123,36 @@ class SimDriver(Driver):
             if st.direction == "rev":
                 v = -v
         blocked_by_stopper = any(self.do.get(ch) for ch in self.params.get("stopper_chs", []))
+        div_on = self.divert_pos is not None and any(self.do.get(ch) for ch in self.diverter_chs)
         for it in self.items:
-            new = it["pos_mm"] + v * dt
+            if it.get("branch_mm") is not None:          # already on the branch: keeps moving away
+                it["branch_mm"] += abs(v) * dt
+                continue
+            old = it["pos_mm"]
+            new = old + v * dt
             if blocked_by_stopper and new >= self.length_mm - self.item_len_mm / 2:
                 new = self.length_mm - self.item_len_mm / 2
+            if div_on and v > 0 and old < self.divert_pos <= new:
+                it["pos_mm"] = self.divert_pos
+                it["branch_mm"] = new - self.divert_pos
+                continue
             it["pos_mm"] = new
-        # items past the end leave
+        # items past the end (or the end of the branch) leave
         left = [it for it in self.items if it["pos_mm"] > self.length_mm + self.item_len_mm / 2
-                or it["pos_mm"] < -self.item_len_mm]
+                or it["pos_mm"] < -self.item_len_mm
+                or (it.get("branch_mm") or 0) > self.branch_len_mm]
         for it in left:
             self.items.remove(it)
             self.released.append(it)
+            if it.get("branch_mm") is not None:
+                self.diverted += 1
         self._update_sensors()
 
     def _update_sensors(self) -> None:
         half = self.item_len_mm / 2
 
         def occupied(pos: float) -> bool:
-            return any(abs(it["pos_mm"] - pos) <= half for it in self.items)
+            return any(abs(it["pos_mm"] - pos) <= half for it in self.items if it.get("branch_mm") is None)
 
         if self.entry_ch is not None:
             self.di[self.entry_ch] = occupied(0.0)
@@ -150,8 +167,12 @@ class SimDriver(Driver):
 
     def snapshot(self) -> dict:
         return {
-            "items": [{"id": i["id"], "pos_mm": round(i["pos_mm"], 1)} for i in self.items],
+            "items": [{"id": i["id"], "pos_mm": round(i["pos_mm"], 1),
+                       "branch_mm": None if i.get("branch_mm") is None else round(i["branch_mm"], 1)}
+                      for i in self.items],
             "length_mm": self.length_mm,
             "released": len(self.released),
+            "diverted": self.diverted,
+            "branch_len_mm": self.branch_len_mm,
             "forced_di": dict(self.forced_di),
         }

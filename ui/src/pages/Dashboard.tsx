@@ -11,22 +11,26 @@ export default function Dashboard({ snap }: { snap: Snapshot }) {
   const t = useT()
   const { run } = useAction()
   const estopped = snap.state === 'estop'
+  const dv = snap.divert?.enabled ? snap.divert : null
+  const routedType = snap.module.type === 'diverter' || snap.module.type === 'tilt'
   return (
     <div className="mx-auto grid max-w-[1600px] gap-4 xl:grid-cols-12">
       {/* conveyor */}
       <Card className="flex flex-col xl:col-span-8" bodyClass="flex flex-1 flex-col" title={t('컨베이어')} icon="cube"
         actions={snap.sim && (<>
           <span className="sub hidden sm:inline">{t('시뮬레이션')}</span>
-          <button className="btn btn-sm btn-ghost" onClick={() => run(() => api.sim({ op: 'inject' }))}><Icon name="plus" size={15} />{t('물품 투입')}</button>
+          <button className="btn btn-sm btn-ghost" title={dv ? t('레시피의 분기 모드대로 경로 결정') : undefined} onClick={() => run(() => api.sim({ op: 'inject' }))}><Icon name="plus" size={15} />{t('물품 투입')}</button>
+          {dv && <button className="btn btn-sm btn-ghost" title={t('이 물품은 분기 라인으로 보냄')} onClick={() => run(() => api.sim({ op: 'inject', divert: true }))}><Icon name="split" size={15} />{t('분기 투입')}</button>}
           <button className="btn btn-sm btn-ghost" onClick={() => run(() => api.sim({ op: 'fault', code: 21 }))}><Icon name="zap" size={15} />{t('모터 고장')}</button>
           <button className={`btn btn-sm ${estopped ? 'btn-ghost' : 'btn-danger'}`} onClick={() => run(() => api.sim({ op: 'estop', pressed: !estopped }))}>
             {t(estopped ? 'E-Stop 해제' : 'E-Stop 누름')}
           </button>
         </>)}>
         <Conveyor3D snap={snap} className="h-[280px] sm:h-[340px] xl:h-auto xl:min-h-[340px] xl:flex-1" />
-        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div className={`mt-3 grid grid-cols-2 gap-2 ${dv ? 'sm:grid-cols-5' : 'sm:grid-cols-4'}`}>
           <Stat h="입고" k={t('입고')} v={snap.counts.in} />
           <Stat h="출고" k={t('출고')} v={snap.counts.out} />
+          {dv && <Stat h="분기" k={t('분기')} v={snap.counts.divert ?? 0} />}
           <Stat h="이송 중" k={t('이송 중')} v={snap.items_in_transit} tone="accent" />
           <Stat h="잼" k={t('잼')} v={snap.counts.jams} warn={snap.counts.jams > 0} />
         </div>
@@ -35,6 +39,7 @@ export default function Dashboard({ snap }: { snap: Snapshot }) {
       {/* control + recipe */}
       <div className="flex flex-col gap-4 xl:col-span-4">
         <ControlCard snap={snap} />
+        {(dv || routedType) && <DivertCard snap={snap} />}
         <RecipeCard snap={snap} />
       </div>
 
@@ -92,13 +97,64 @@ function RecipeCard({ snap }: { snap: Snapshot }) {
         {r.idle_stop_ms > 0 && row('무부하 정지(ms)', `${r.idle_stop_ms}ms`)}
         {hasZones && row('가속 속도 %', `${r.accel_speed_pct ?? '—'}%`)}
         {hasZones && row('감속 속도 %', `${r.decel_speed_pct ?? '—'}%`)}
+        {snap.divert?.enabled && row('분기 모드', t(DIVERT_MODE[r.divert_mode] ?? r.divert_mode) + (r.divert_mode === 'pattern' ? ` (${r.divert_pattern || '—'})` : ''))}
       </div>
     </Card>
   )
 }
 
+/* ------------------------------------------------------------------ routing */
+export const DIVERT_MODE: Record<string, string> = {
+  off: '항상 직진', all: '모두 분기', alternate: '교대 (2개 중 1개)', pattern: 'ID 패턴', command: '지정 물품만',
+}
+
+function DivertCard({ snap }: { snap: Snapshot }) {
+  const t = useT()
+  const { busy, err, run } = useAction()
+  const d = snap.divert
+  const arm = snap.outputs.find((o) => o.kind === 'diverter')
+  const queue = (snap.carriers ?? []).map((c, i) => ({ c, div: !!snap.routes?.[i] }))
+  const missing = [
+    !d?.enabled && t('diverter 액추에이터(DO)'),
+    !d?.has_sensor && t('divert 역할 센서(DI)'),
+  ].filter(Boolean) as string[]
+  const pending = d?.pending == null ? 'auto' : d.pending ? 'div' : 'str'
+  return (
+    <Card title={t('분기 제어')} icon="split"
+      actions={arm && <span className={`rounded-md px-2 py-0.5 text-xs font-bold ${arm.value ? 'bg-pink-500 text-black' : 'bg-zinc-700 text-zinc-300'}`}>{t(arm.value ? '분기' : '직진')}</span>}>
+      {missing.length > 0 ? (
+        <div className="rounded-xl bg-amber-500/10 px-3 py-2.5 text-sm text-amber-300 ring-1 ring-inset ring-amber-500/30">
+          <div className="font-semibold">{t('분기 동작에 필요한 I/O가 없습니다')}</div>
+          <div className="mt-1 text-amber-200/80">{t('필요')}: {missing.join(', ')}</div>
+          <div className="mt-1 text-xs text-amber-200/60">{t('프로파일 → 모듈에서 "필요 I/O 추가"를 누르세요.')}</div>
+        </div>
+      ) : (
+        <>
+          <ErrorBar err={err} />
+          <div className="kv border-b border-zinc-800/60"><HelpLabel k="분기 모드">{t('분기 모드')}</HelpLabel><span>{t(DIVERT_MODE[d!.mode] ?? d!.mode)}</span></div>
+          <div className="kv border-b border-zinc-800/60"><HelpLabel k="분기 위치(mm)">{t('분기 위치')}</HelpLabel><span>{Math.round(d!.pos_mm)} mm</span></div>
+          <div className="kv border-b border-zinc-800/60"><span className="text-zinc-400">{t('최근 분기')}</span><span>{d!.last ?? '—'}</span></div>
+          <div className="mt-3">
+            <HelpLabel k="next.route" className="label mb-1.5 block">{t('다음 투입 물품 경로')}</HelpLabel>
+            <Segmented value={pending} size="sm" options={[
+              { v: 'auto', label: t('레시피대로') }, { v: 'str', label: t('직진') }, { v: 'div', label: t('분기') },
+            ]} onChange={(v) => !busy && run(() => api.route(v === 'auto' ? null : v === 'div'))} />
+          </div>
+          {queue.length > 0 && (
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {queue.map((q) => (
+                <span key={q.c} className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs ${q.div ? 'bg-pink-500/15 text-pink-300' : 'bg-zinc-800/80 text-zinc-300'}`}>{q.div ? '↘ ' : '→ '}{q.c}</span>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+    </Card>
+  )
+}
+
 /* ------------------------------------------------------------------ I/O + motor */
-const ROLE_DOT: Record<string, string> = { estop: 'red', overload: 'red', accel: 'sky', decel: 'violet' }
+const ROLE_DOT: Record<string, string> = { estop: 'red', overload: 'red', accel: 'sky', decel: 'violet', divert: 'pink' }
 
 function IoCard({ snap }: { snap: Snapshot }) {
   const t = useT()

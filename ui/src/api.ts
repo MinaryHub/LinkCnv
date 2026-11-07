@@ -5,10 +5,11 @@ export type Snapshot = {
   recipe_cfg: Record<string, unknown>
   sensors: { name: string; role: string; value: boolean | null; pos_mm?: number | null }[]
   zone?: 'normal' | 'accel' | 'decel'
+  divert?: { enabled: boolean; has_sensor: boolean; pos_mm: number; mode: string; pending: boolean | null; active: boolean; last: string | null }
   outputs: { name: string; kind: string; value: boolean }[]
   motors: { name: string; running: boolean; direction: string; speed_pct: number; actual_hz: number; current_a: number; fault: boolean; fault_code: number }[]
   alarms: Alarm[]
-  counts: { in: number; out: number; jams: number }
+  counts: { in: number; out: number; jams: number; divert?: number }
   items_in_transit: number
   loop_ms: number
   loop_age_ms: number
@@ -27,8 +28,9 @@ export type Snapshot = {
   robot: { enabled: boolean; task: { op: string; carrier: string | null } | null; place_ready: boolean; stats: { picks: number; places: number; timeouts: number } } | null
   modbus_server: { port: number; unit: number } | null
   carriers: string[]
+  routes?: boolean[]
   exit_carrier: string | null
-  sim: { items: { id: string; pos_mm: number }[]; length_mm: number; released: number; forced_di: Record<string, boolean> } | null
+  sim: { items: { id: string; pos_mm: number; branch_mm?: number | null }[]; length_mm: number; released: number; diverted?: number; branch_len_mm?: number; forced_di: Record<string, boolean> } | null
   ts: number
 }
 export type Alarm = { code: string; message: string; severity: string; ts: number; active: boolean; acked: boolean }
@@ -55,6 +57,7 @@ export const api = {
   control: (a: 'start' | 'stop' | 'reset' | 'manual' | 'auto' | 'release') => req('POST', `/api/control/${a}`),
   jog: (b: { motor?: string; direction: string; speed_pct: number; run: boolean }) => req('POST', '/api/control/jog', b),
   recipe: (name: string) => req('POST', '/api/control/recipe', { name }),
+  route: (divert: boolean | null) => req('POST', '/api/control/route', { divert }),
   setDo: (name: string, value: boolean) => req('POST', `/api/io/do/${name}`, { value }),
   ack: (code: string) => req('POST', `/api/alarms/${code}/ack`),
   events: (limit = 200) => req<{ id: number; ts: number; kind: string; data: any }[]>('GET', `/api/events?limit=${limit}`),
