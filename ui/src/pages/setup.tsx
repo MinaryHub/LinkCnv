@@ -47,8 +47,17 @@ export function uniqueName(base: string, taken: string[]): string {
   let i = 2; while (taken.includes(`${base}${i}`)) i++
   return `${base}${i}`
 }
-export function rolePosition(meta: SensorRoleMeta | undefined, length: number): number | null {
+/** Default divert position (mirrors Profile.divert_pos_mm in the backend). */
+export function divertPosOf(p: Profile): number {
+  const L = Number(p.module.length_mm) || 1000
+  const a = (p.actuators ?? []).find((x: any) => x.kind === 'diverter' && x.pos_mm != null)
+  if (a) return Math.min(Number(a.pos_mm), L)
+  if (p.module.type === 'tilt') { const n = Math.max(4, Math.min(20, Math.round(L / 350))); return L - L / n / 2 }
+  return L * 0.66
+}
+export function rolePosition(meta: SensorRoleMeta | undefined, length: number, p?: Profile): number | null {
   if (!meta?.position) return null
+  if (meta.position === 'divert') return Math.round(p ? divertPosOf(p) : length * 0.66)
   return meta.position === 'start' ? 0 : meta.position === 'end' ? length : Math.round(length / 2)
 }
 
@@ -68,7 +77,7 @@ export function SensorSection({ p, up, snap, presets, driverNames }: { p: Profil
     d.sensors.push({
       name: uniqueName(name ?? `${role}_pe`, d.sensors.map((s: any) => s.name)),
       driver: drv, di: nextFreeDi(d, drv), role,
-      nc: m?.nc ?? false, debounce_ms: m?.debounce_ms ?? 20, kind: m?.kind ?? null, position_mm: null,
+      nc: m?.nc ?? false, debounce_ms: m?.debounce_ms ?? 20, kind: m?.kind ?? null, pos_mm: null,
     })
   })
   const applySet = () => {
@@ -80,7 +89,7 @@ export function SensorSection({ p, up, snap, presets, driverNames }: { p: Profil
         const m = roleMeta(x.role)
         d.sensors.push({
           name: uniqueName(x.name, d.sensors.map((s: any) => s.name)), driver: setDrv, di: nextFreeDi(d, setDrv), role: x.role,
-          nc: m?.nc ?? false, debounce_ms: m?.debounce_ms ?? 20, kind: m?.kind ?? null, position_mm: null,
+          nc: m?.nc ?? false, debounce_ms: m?.debounce_ms ?? 20, kind: m?.kind ?? null, pos_mm: null,
         })
       }
     })
@@ -133,13 +142,13 @@ export function SensorEditor({ p, up, i, snap, presets, driverNames, onDel }: {
   const setRole = (i: number, role: string) => up((d) => {
     const m = roleMeta(role); const x = d.sensors[i]
     x.role = role
-    if (m) { x.nc = m.nc; x.debounce_ms = m.debounce_ms; x.kind = m.kind; x.position_mm = null }
+    if (m) { x.nc = m.nc; x.debounce_ms = m.debounce_ms; x.kind = m.kind; x.pos_mm = null }
   })
   const s = p.sensors[i]
   if (!s) return null
   const m = roleMeta(s.role)
-  const positional = !!m?.position || s.position_mm != null
-  const def = rolePosition(m, length)
+  const positional = !!m?.position || s.pos_mm != null
+  const def = rolePosition(m, length, p)
   const v = live(s.name)
   return (
           <Row key={i} onDel={onDel ?? (() => up((d) => d.sensors.splice(i, 1)))} tone={s.role === 'estop' ? 'bg-red-950/30' : undefined}>
@@ -168,12 +177,12 @@ export function SensorEditor({ p, up, i, snap, presets, driverNames, onDel }: {
             </F>
             <F label="디바운스(ms)"><Num v={s.debounce_ms} onChange={(v) => up((d) => (d.sensors[i].debounce_ms = v ?? 0))} /></F>
             {positional && (
-              <F label="설치 위치(mm)" wide hint={s.position_mm == null ? `${t('기본값')} ${def ?? '-'}mm` : undefined}>
+              <F label="설치 위치(mm)" wide hint={s.pos_mm == null ? `${t('기본값')} ${def ?? '-'}mm` : undefined}>
                 <div className="flex items-center gap-2">
                   <input type="range" className="flex-1 accent-emerald-500" min={0} max={length} step={10}
-                    value={s.position_mm ?? def ?? 0} onChange={(e) => up((d) => (d.sensors[i].position_mm = +e.target.value))} />
-                  <input className="input !w-24" type="number" value={s.position_mm ?? ''} placeholder={String(def ?? '')}
-                    onChange={(e) => up((d) => (d.sensors[i].position_mm = e.target.value === '' ? null : +e.target.value))} />
+                    value={s.pos_mm ?? def ?? 0} onChange={(e) => up((d) => (d.sensors[i].pos_mm = +e.target.value))} />
+                  <input className="input !w-24" type="number" value={s.pos_mm ?? ''} placeholder={String(def ?? '')}
+                    onChange={(e) => up((d) => (d.sensors[i].pos_mm = e.target.value === '' ? null : +e.target.value))} />
                 </div>
               </F>
             )}
@@ -189,7 +198,9 @@ function SensorStrip({ p, up, live }: { p: Profile; up: Up; live: (n: string) =>
   const [sel, setSel] = useState<number | null>(null)
   const ref = useRef<HTMLDivElement>(null)
   const pts = (p.sensors ?? []).map((s: any, i: number) => {
-    const pos = s.position_mm ?? (s.role === 'entry' ? 0 : s.role === 'exit' ? length : s.role === 'mid' ? length / 2 : null)
+    const point = ['entry', 'exit', 'mid', 'accel', 'decel', 'divert'].includes(s.role)
+    const pos = !point && !(s.role === 'generic' && s.pos_mm != null) ? null
+      : s.pos_mm ?? (s.role === 'entry' ? 0 : s.role === 'exit' ? length : s.role === 'divert' ? divertPosOf(p) : length / 2)
     return { i, s, pos }
   }).filter((x: any) => x.pos != null)
   if (!pts.length) return null
@@ -197,7 +208,7 @@ function SensorStrip({ p, up, live }: { p: Profile; up: Up; live: (n: string) =>
     if (sel == null || !ref.current) return
     const r = ref.current.getBoundingClientRect()
     const mm = Math.round(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * length / 10) * 10
-    up((d) => (d.sensors[sel].position_mm = mm))
+    up((d) => (d.sensors[sel].pos_mm = mm))
   }
   return (
     <div className="rounded-xl bg-zinc-800/40 p-3">
@@ -253,7 +264,7 @@ export function addSensorOfRole(d: Profile, role: SensorRoleMeta | undefined, ro
   d.sensors.push({
     name: uniqueName(`${roleId}_pe`.replace('estop_pe', 'estop').replace('overload_pe', 'ovl'), d.sensors.map((s: any) => s.name)),
     driver, di: nextFreeDi(d, driver), role: roleId,
-    nc: role?.nc ?? false, debounce_ms: role?.debounce_ms ?? 20, kind: role?.kind ?? null, position_mm: posMm,
+    nc: role?.nc ?? false, debounce_ms: role?.debounce_ms ?? 20, kind: role?.kind ?? null, pos_mm: posMm,
   })
   return d.sensors.length - 1
 }

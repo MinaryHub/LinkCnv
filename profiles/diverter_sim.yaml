@@ -1,4 +1,6 @@
-# Diverter conveyor: belt + pneumatic diverter arm + exit sensor. Simulation driver.
+# Diverter conveyor: belt + pneumatic diverter arm + divert/exit sensors. Simulation driver.
+# Each item gets a route when it enters (recipe.divert_mode, or POST /api/control/route for the
+# next item); the arm swings when that item reaches the divert sensor.
 version: 1
 module: { id: CNV-03, name: Diverter (sim), type: diverter, length_mm: 1200, width_mm: 500 }
 drivers:
@@ -6,12 +8,16 @@ drivers:
 motors:
   - { name: main, driver: sim, addr: 1, max_hz: 60 }
 actuators:
-  - { name: diverter_arm, driver: sim, do: 8, kind: diverter }
+  - { name: diverter_arm, driver: sim, do: 8, kind: diverter }   # pos_mm: default 66% of length
   - { name: stopper, driver: sim, do: 5, kind: stopper }
 sensors:
   - { name: in_pe,  driver: sim, di: 17, role: entry }
+  - { name: div_pe, driver: sim, di: 18, role: divert }           # at the diverter position
   - { name: out_pe, driver: sim, di: 27, role: exit }
   - { name: estop,  driver: sim, di: 22, role: estop, nc: true }
 recipes:
-  default: { speed_pct: 50, direction: fwd, jam_timeout_ms: 6000, release_delay_ms: 500 }
+  default: { speed_pct: 50, direction: fwd, jam_timeout_ms: 6000, release_delay_ms: 500, divert_mode: alternate }
+  straight: { speed_pct: 50, direction: fwd, jam_timeout_ms: 6000, divert_mode: "off" }
+  by_id: { speed_pct: 50, direction: fwd, jam_timeout_ms: 6000, divert_mode: pattern, divert_pattern: "B*" }
+  manual_route: { speed_pct: 50, direction: fwd, jam_timeout_ms: 6000, divert_mode: command }
 active_recipe: default

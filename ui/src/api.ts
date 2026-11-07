@@ -3,11 +3,13 @@ export type Snapshot = {
   state: 'init' | 'idle' | 'running' | 'jam' | 'fault' | 'manual' | 'estop'
   recipe: string
   recipe_cfg: Record<string, unknown>
-  sensors: { name: string; role: string; kind: string | null; di: number; driver: string; position_mm: number | null; value: boolean | null }[]
+  sensors: { name: string; role: string; kind?: string | null; di?: number; driver?: string; pos_mm?: number | null; value: boolean | null }[]
+  zone?: 'normal' | 'accel' | 'decel'
+  divert?: { enabled: boolean; has_sensor: boolean; pos_mm: number; mode: string; pending: boolean | null; active: boolean; last: string | null }
   outputs: { name: string; kind: string; value: boolean }[]
   motors: { name: string; type: string | null; surface_mm_s: number | null; running: boolean; direction: string; speed_pct: number; actual_hz: number; current_a: number; fault: boolean; fault_code: number; raw: Record<string, any> }[]
   alarms: Alarm[]
-  counts: { in: number; out: number; jams: number }
+  counts: { in: number; out: number; jams: number; divert?: number }
   items_in_transit: number
   loop_ms: number
   loop_age_ms: number
@@ -26,20 +28,21 @@ export type Snapshot = {
   robot: { enabled: boolean; task: { op: string; carrier: string | null } | null; place_ready: boolean; stats: { picks: number; places: number; timeouts: number } } | null
   modbus_server: { port: number; unit: number } | null
   carriers: string[]
+  routes?: boolean[]
   exit_carrier: string | null
   sim: SimSnap | null
   ts: number
 }
 export type Alarm = { code: string; message: string; severity: string; ts: number; active: boolean; acked: boolean }
 export type Profile = Record<string, any>
-export type SimItem = { id: string; pos_mm: number; len_mm: number; width_mm: number; height_mm: number; weight_kg: number; color: string }
+export type SimItem = { id: string; pos_mm: number; len_mm: number; width_mm: number; height_mm: number; weight_kg: number; color: string; branch_mm?: number | null }
 export type ItemSize = { len_mm: number; width_mm: number; height_mm: number; weight_kg: number; color: string }
 export type SimSnap = {
-  items: SimItem[]; length_mm: number; mm_per_s: number; released: number; forced_di: Record<string, boolean>
+  items: SimItem[]; length_mm: number; mm_per_s: number; released: number; diverted?: number; branch_len_mm?: number; forced_di: Record<string, boolean>
   stopper: boolean; auto_feed_ms: number; auto_feed_size: string; sizes: Record<string, ItemSize>
 }
 export type LintIssue = { level: 'error' | 'warning' | 'info'; path: string; msg: string }
-export type SensorRoleMeta = { id: string; label: string; label_en: string; desc: string; kind: string; nc: boolean; debounce_ms: number; position: 'start' | 'end' | 'middle' | null; required: boolean }
+export type SensorRoleMeta = { id: string; label: string; label_en: string; desc: string; kind: string; nc: boolean; debounce_ms: number; position: 'start' | 'end' | 'middle' | 'divert' | null; required: boolean }
 export type MotorTypeMeta = {
   id: string; label: string; label_en: string; desc: string; drivers: string[]; fields: string[]; reg_keys: string[]
   defaults: Record<string, any>; vendors: { id: string; label: string; values: Record<string, any> }[]
@@ -72,6 +75,7 @@ export const api = {
   control: (a: 'start' | 'stop' | 'reset' | 'manual' | 'auto' | 'release') => req('POST', `/api/control/${a}`),
   jog: (b: { motor?: string; direction: string; speed_pct: number; run: boolean }) => req('POST', '/api/control/jog', b),
   recipe: (name: string) => req('POST', '/api/control/recipe', { name }),
+  route: (divert: boolean | null) => req('POST', '/api/control/route', { divert }),
   setDo: (name: string, value: boolean) => req('POST', `/api/io/do/${name}`, { value }),
   ack: (code: string) => req('POST', `/api/alarms/${code}/ack`),
   events: (limit = 200) => req<{ id: number; ts: number; kind: string; data: any }[]>('GET', `/api/events?limit=${limit}`),

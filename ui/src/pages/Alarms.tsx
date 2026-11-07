@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react'
 import type { Snapshot } from '../api'
 import { api } from '../api'
-import { fmtTs, useAction } from '../components'
+import { Card, Empty, fmtTs, PageHeader, Segmented, useAction } from '../components'
+import { Icon } from '../icons'
 import { useT } from '../i18n'
 import { useCan } from '../auth'
 import type { WsEvent } from '../useStatus'
 
 const sev: Record<string, string> = { info: 'bg-sky-700', warning: 'bg-amber-600 text-black', error: 'bg-red-700', critical: 'bg-red-800 animate-pulse' }
+const sevBorder: Record<string, string> = { info: 'border-l-sky-500', warning: 'border-l-amber-500', error: 'border-l-red-500', critical: 'border-l-red-500' }
+const kindTone: Record<string, string> = { alarm: 'bg-red-500/15 text-red-300', alarm_clear: 'bg-emerald-500/15 text-emerald-300', state: 'bg-sky-500/15 text-sky-300', command: 'bg-violet-500/15 text-violet-300' }
 
 export default function Alarms({ snap, live }: { snap: Snapshot; live: WsEvent[] }) {
   const can = useCan()
@@ -21,19 +24,19 @@ export default function Alarms({ snap, live }: { snap: Snapshot; live: WsEvent[]
   const shown = kind ? events.filter((e) => e.kind === kind) : events
   const kinds = Array.from(new Set(events.map((e) => e.kind)))
   return (
-    <div className="mx-auto grid max-w-5xl gap-4 lg:grid-cols-5">
-      <section className="card lg:col-span-2">
-        <div className="flex items-center justify-between"><span className="label">{t('활성 알람')}</span>
-          {snap.alarms.length > 0 && can('run') && <button className="btn btn-warn !px-3 !py-1 !text-sm" onClick={() => run(() => api.control('reset'))}>{t('전체 리셋')}</button>}
-        </div>
-        {snap.alarms.length === 0 ? <div className="py-8 text-center text-zinc-500">{t('알람 없음')}</div> : (
-          <ul className="mt-2 space-y-2">
+    <div className="mx-auto max-w-6xl">
+     <PageHeader icon="bell" title={t('알람/이벤트')} sub={`${t('활성 알람')} ${snap.alarms.length}`} />
+     <div className="grid items-start gap-4 lg:grid-cols-5">
+      <Card className="lg:col-span-2" title={t('활성 알람')} icon="alert"
+        actions={snap.alarms.length > 0 && can('run') && <button className="btn btn-sm btn-warn" onClick={() => run(() => api.control('reset'))}><Icon name="reset" size={15} />{t('전체 리셋')}</button>}>
+        {snap.alarms.length === 0 ? <Empty>{t('알람 없음')}</Empty> : (
+          <ul className="space-y-2">
             {snap.alarms.map((a) => (
-              <li key={a.code} className="rounded-xl border border-zinc-800 p-3">
+              <li key={a.code} className={`rounded-xl border border-l-4 border-zinc-800 bg-zinc-950/40 p-3 ${sevBorder[a.severity] ?? ''}`}>
                 <div className="flex items-center gap-2">
                   <span className={`rounded px-2 py-0.5 text-xs font-bold text-white ${sev[a.severity]}`}>{a.severity}</span>
                   <span className="font-mono text-sm">{a.code}</span>
-                  {!a.acked && can('run') && <button className="ml-auto text-xs text-zinc-400 hover:text-white" onClick={() => run(() => api.ack(a.code))}>{t('확인')}</button>}
+                  {!a.acked && can('run') && <button className="btn btn-sm btn-quiet ml-auto" onClick={() => run(() => api.ack(a.code))}><Icon name="check" size={14} />{t('확인')}</button>}
                 </div>
                 <div className="mt-1 text-sm">{a.message}</div>
                 <div className="text-xs text-zinc-500">{fmtTs(a.ts)}</div>
@@ -41,27 +44,24 @@ export default function Alarms({ snap, live }: { snap: Snapshot; live: WsEvent[]
             ))}
           </ul>
         )}
-      </section>
-      <section className="card lg:col-span-3">
-        <div className="flex items-center gap-2"><span className="label">{t('이벤트 로그')}</span>
-          <select className="input ml-auto !w-auto !py-1 text-xs" value={kind} onChange={(e) => setKind(e.target.value)}>
-            <option value="">{t('전체')}</option>{kinds.map((k) => <option key={k}>{k}</option>)}
-          </select>
-        </div>
-        <div className="mt-2 max-h-[70vh] overflow-auto">
+      </Card>
+      <Card className="lg:col-span-3" title={t('이벤트 로그')} icon="recipe"
+        actions={<Segmented size="sm" value={kind} onChange={setKind} options={[{ v: '', label: t('전체') }, ...kinds.map((k) => ({ v: k, label: k }))]} />}>
+        <div className="max-h-[70vh] overflow-auto">
           <table className="w-full text-xs">
             <tbody className="divide-y divide-zinc-800">
               {shown.map((e) => (
                 <tr key={e.id}>
                   <td className="whitespace-nowrap py-1.5 pr-2 text-zinc-500">{fmtTs(e.ts)}</td>
-                  <td className="pr-2"><span className="rounded bg-zinc-800 px-1.5 py-0.5">{e.kind}</span></td>
+                  <td className="pr-2"><span className={`rounded px-1.5 py-0.5 ${kindTone[e.kind] ?? 'bg-zinc-800'}`}>{e.kind}</span></td>
                   <td className="font-mono text-zinc-300 break-all">{summarize(e.kind, e.data)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-      </section>
+      </Card>
+     </div>
     </div>
   )
 }

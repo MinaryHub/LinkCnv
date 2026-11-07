@@ -77,8 +77,21 @@ async def set_carrier(req: CarrierReq, _role: str = require("run")) -> dict:
         raise _err(e)
 
 
+class RouteReq(BaseModel):
+    divert: bool | None = None
+
+
+@router.post("/control/route")
+async def set_route(req: RouteReq, _role: str = require("run")) -> dict:
+    """Route for the next entering item: true = branch, false = straight, null = follow recipe."""
+    try:
+        return await ctx().controller.send("route", divert=req.divert)
+    except Exception as e:  # noqa: BLE001
+        raise _err(e)
+
+
 # generic /control/{action} must be registered after the fixed /control/* routes
-# (jog, recipe, carrier) or it shadows them
+# (jog, recipe, carrier, route) or it shadows them
 @router.post("/control/{action}")
 async def control(action: str, _role: str = require("run")) -> dict:
     if action not in ("start", "stop", "reset", "manual", "auto", "release"):
@@ -207,6 +220,7 @@ class SimReq(BaseModel):
     weight_kg: float | None = None
     color: str | None = None
     interval_ms: int | None = None
+    divert: bool | None = None
 
 
 @router.post("/sim")

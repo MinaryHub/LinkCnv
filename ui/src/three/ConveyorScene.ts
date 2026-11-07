@@ -233,10 +233,10 @@ export class ConveyorScene {
   update(snap: Snapshot) {
     const L = (snap.sim?.length_mm ?? snap.module.length_mm) / 1000
     const W = (snap.module.width_mm || 500) / 1000
-    const positional = snap.sensors.filter((s) => s.position_mm != null)
+    const positional = snap.sensors.filter((s) => s.pos_mm != null)
     const layout: Layout = {
       length: L, width: W, type: snap.module.type,
-      sensors: positional.map((s) => `${s.name}@${s.position_mm}`).join(','),
+      sensors: positional.map((s) => `${s.name}@${s.pos_mm}`).join(','),
       stopper: snap.outputs.find((o) => o.kind === 'stopper')?.name ?? null,
       lamp: snap.outputs.find((o) => o.kind === 'lamp')?.name ?? null,
       motor: snap.motors[0]?.name ?? null,
@@ -245,7 +245,7 @@ export class ConveyorScene {
     const key = JSON.stringify(layout)
     if (key !== this.layoutKey) {
       this.layoutKey = key
-      this.buildStatic(layout, positional.map((s) => ({ name: s.name, pos: s.position_mm! / 1000, role: s.role })))
+      this.buildStatic(layout, positional.map((s) => ({ name: s.name, pos: s.pos_mm! / 1000, role: s.role })))
       if (!this.viewed) { this.viewed = true; this.resetView() }
       this.updateSelBox()
     }

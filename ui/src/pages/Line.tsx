@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import type { FleetState, LineModule, LineSnap } from '../api'
 import { api } from '../api'
-import { Dot, ErrorBar, StateBadge, useAction } from '../components'
+import { Card, Dot, Empty, ErrorBar, PageHeader, StateBadge, useAction } from '../components'
+import { Icon } from '../icons'
 import { useT } from '../i18n'
-import { Perm, useCan } from '../auth'
+import { useCan } from '../auth'
 
 export default function Line() {
   const can = useCan()
@@ -24,8 +25,9 @@ export default function Line() {
   }, [])
 
   if (unavailable) return (
-    <div className="mx-auto max-w-2xl card text-sm text-zinc-400">
-      {t('라인 뷰를 사용할 수 없습니다. 프로파일에서 MQTT를 활성화하고 모든 모듈이 같은 브로커에 연결되어야 합니다.')}
+    <div className="mx-auto max-w-3xl">
+      <PageHeader icon="line" title={t('라인')} />
+      <Card><Empty icon="wifiOff">{t('라인 뷰를 사용할 수 없습니다. 프로파일에서 MQTT를 활성화하고 모든 모듈이 같은 브로커에 연결되어야 합니다.')}</Empty></Card>
     </div>
   )
   if (!line) return null
@@ -33,23 +35,18 @@ export default function Line() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-4">
-      <section className="card flex flex-wrap items-center gap-3">
-        <div>
-          <div className="label">{t('라인 전체 제어')}</div>
-          <div className="text-sm text-zinc-400">{Object.keys(mods).length}{t('개 모듈')} · {t('이 모듈:')} {line.self}</div>
-        </div>
-        <Perm perm="run" className="ml-auto flex gap-2">
-          <button className="btn btn-primary" disabled={busy} onClick={() => run(() => api.lineCmd('start'))}>{t('▶ 전체 운전')}</button>
-          <button className="btn btn-ghost" disabled={busy} onClick={() => run(() => api.lineCmd('stop'))}>{t('■ 전체 정지')}</button>
-          <button className="btn btn-warn" disabled={busy} onClick={() => run(() => api.lineCmd('reset'))}>{t('↺ 전체 리셋')}</button>
-        </Perm>
-        <div className="w-full"><ErrorBar err={err} /></div>
-      </section>
+      <PageHeader icon="line" title={t('라인 전체 제어')} sub={`${Object.keys(mods).length}${t('개 모듈')} · ${t('이 모듈:')} ${line.self}`}
+        actions={can('run') && <>
+          <button className="btn btn-primary" disabled={busy} onClick={() => run(() => api.lineCmd('start'))}><Icon name="play" size={16} />{t('전체 운전')}</button>
+          <button className="btn btn-ghost" disabled={busy} onClick={() => run(() => api.lineCmd('stop'))}><Icon name="stop" size={16} />{t('전체 정지')}</button>
+          <button className="btn btn-warn" disabled={busy} onClick={() => run(() => api.lineCmd('reset'))}><Icon name="reset" size={16} />{t('전체 리셋')}</button>
+        </>} />
+      <ErrorBar err={err} />
 
       {line.chains.map((chain, ci) => (
         <section key={ci} className="card">
-          <span className="label">{t('라인')} {ci + 1}</span>
-          <div className="mt-3 flex items-stretch gap-2 overflow-x-auto pb-2">
+          <h2 className="card-t mb-3"><Icon name="line" size={16} />{t('라인')} {ci + 1}</h2>
+          <div className="flex items-stretch gap-2 overflow-x-auto pb-2">
             {chain.map((mid, i) => (
               <ModuleCard key={mid} m={mods[mid]} self={mid === line.self} last={i === chain.length - 1} onCmd={can('run') ? (a) => run(() => api.lineCmd(a, [mid])) : undefined} />
             ))}
@@ -59,7 +56,7 @@ export default function Line() {
 
       <section className="card">
         <div className="flex flex-wrap items-center gap-3">
-          <span className="label">{t('플릿 OTA (순차 롤아웃)')}</span>
+          <h2 className="card-t"><Icon name="update" size={16} />{t('플릿 OTA (순차 롤아웃)')}</h2>
           {fleet?.running && <span className="text-sm text-emerald-300 animate-pulse">{t('진행 중:')} {fleet.current}</span>}
           <button className="btn btn-primary ml-auto !py-2 !text-sm" disabled={busy || fleet?.running || !can('ota')}
             onClick={() => run(async () => { await api.fleet.start(); setFleet(await api.fleet.status()) })}>{t('전체 업데이트 시작')}</button>
@@ -87,7 +84,7 @@ function ModuleCard({ m, self, last, onCmd }: { m?: LineModule; self: boolean; l
   const dead = !m.online || m.stale
   return (
     <>
-      <div className={`min-w-52 rounded-xl border p-3 ${self ? 'border-emerald-600' : 'border-zinc-800'} ${dead ? 'opacity-50' : ''} bg-zinc-800/40`}>
+      <div className={`min-w-56 rounded-xl border p-3 ${self ? 'border-emerald-600 bg-emerald-500/5' : 'border-zinc-800 bg-zinc-950/40'} ${dead ? 'opacity-50' : ''}`}>
         <div className="flex items-center justify-between gap-2">
           <a href={m.ip ? `http://${m.ip}:${m.port}/` : undefined} target="_blank" rel="noreferrer" className="truncate font-semibold hover:underline">{m.id}</a>
           {m.state ? <StateBadge state={m.state} /> : <span className="text-xs text-zinc-500">{dead ? 'offline' : '…'}</span>}
@@ -101,13 +98,13 @@ function ModuleCard({ m, self, last, onCmd }: { m?: LineModule; self: boolean; l
         {m.alarms.length > 0 && <div className="mt-1 truncate text-xs text-red-400">{m.alarms.join(', ')}</div>}
         {onCmd && (
           <div className="mt-2 flex gap-1">
-            <button className="btn btn-ghost !px-2 !py-1 !text-xs" onClick={() => onCmd('start')}>▶</button>
-            <button className="btn btn-ghost !px-2 !py-1 !text-xs" onClick={() => onCmd('stop')}>■</button>
-            <button className="btn btn-ghost !px-2 !py-1 !text-xs" onClick={() => onCmd('reset')}>↺</button>
+            <button className="btn btn-sm btn-ghost" onClick={() => onCmd('start')}><Icon name="play" size={14} /></button>
+            <button className="btn btn-sm btn-ghost" onClick={() => onCmd('stop')}><Icon name="stop" size={14} /></button>
+            <button className="btn btn-sm btn-ghost" onClick={() => onCmd('reset')}><Icon name="reset" size={14} /></button>
           </div>
         )}
       </div>
-      {!last && <div className="flex items-center text-xl text-zinc-600">→</div>}
+      {!last && <div className="flex items-center text-zinc-600"><Icon name="chevR" size={22} /></div>}
     </>
   )
 }

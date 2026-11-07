@@ -36,11 +36,18 @@ class SensorRole(str, Enum):
     estop = "estop"       # emergency stop (NC contact)
     overload = "overload" # motor/thermal fault input
     home = "home"         # actuator home position
+    accel = "accel"       # start of acceleration zone: speed up to recipe.accel_speed_pct
+    decel = "decel"       # start of deceleration zone: slow down to recipe.decel_speed_pct
+    divert = "divert"     # item at the diverter / tilt tray: routing decision point
     generic = "generic"
 
 
 SensorKind = Literal["photo_eye", "reflector", "proximity", "limit_switch", "push_button",
                      "safety", "thermal", "generic"]
+
+# roles that detect items at a point along the belt (used for positioning / sim physics)
+POSITION_ROLES = {SensorRole.entry, SensorRole.exit, SensorRole.mid, SensorRole.accel,
+                  SensorRole.decel, SensorRole.divert}
 
 
 class SensorCfg(BaseModel):
@@ -51,9 +58,11 @@ class SensorCfg(BaseModel):
     nc: bool = Field(False, description="normally-closed: active when input is LOW")
     debounce_ms: int = 20
     kind: SensorKind | None = Field(None, description="physical sensor type (UI hint / defaults)")
-    position_mm: float | None = Field(
-        None, description="mounting position along the conveyor from the entry end (mm). "
-                          "Default: entry=0, exit=length, mid=length/2. Used by 3D view and sim.")
+    pos_mm: float | None = Field(
+        None, ge=0, validation_alias=AliasChoices("pos_mm", "position_mm"),
+        description="position along the belt from the entry end (mm). Default: entry 0, "
+                    "exit = length, other point sensors = middle. Used by 3D view and sim.",
+    )
 
 
 class ActuatorCfg(BaseModel):
@@ -64,6 +73,11 @@ class ActuatorCfg(BaseModel):
     kind: Literal["stopper", "lift", "diverter", "lamp", "generic"] = "generic"
     pulse_ms: int | None = Field(None, description="if set, output is a pulse")
     default_on: bool = False
+    pos_mm: float | None = Field(
+        None, ge=0,
+        description="diverter only: position along the belt where items leave for the branch (mm). "
+                    "Default: diverter type 66% of the length, tilt type the last tray",
+    )
 
 
 MotorType = Literal["sim", "inverter", "analog", "bldc", "gpio_relay", "gpio_pwm", "mdr", "servo",
@@ -153,6 +167,14 @@ class Recipe(BaseModel):
     release_delay_ms: int = Field(0, description="hold at exit before release (accumulation)")
     stop_at_exit: bool = Field(False, description="stop motor when item reaches exit (accumulate)")
     idle_stop_ms: int = Field(0, description="stop motor after N ms with no item (0 = run continuously)")
+    accel_speed_pct: float = Field(100, ge=0, le=100, description="speed after an accel sensor detects an item")
+    decel_speed_pct: float = Field(30, ge=0, le=100, description="speed after a decel sensor detects an item, until it leaves the exit")
+    # routing (diverter / tilt): decided per item when it enters, applied at the divert sensor
+    divert_mode: Literal["off", "all", "alternate", "pattern", "command"] = Field(
+        "off", description="off: always straight | all: divert every item | alternate: every 2nd item | "
+                           "pattern: carrier id matches divert_pattern | command: only items flagged via API/UI")
+    divert_pattern: str = Field("", description="comma separated glob patterns on the carrier id, e.g. 'B*,RET-*'")
+    divert_hold_ms: int = Field(300, ge=0, description="keep the diverter ON this long after the item has left")
 
 
 class HandshakeSide(BaseModel):
@@ -283,16 +305,37 @@ class Profile(BaseModel):
         return self
 
     # convenience -------------------------------------------------------
+    def sensor_pos_mm(self, s: SensorCfg) -> float | None:
+        """Position of a point sensor along the belt (None for non-positional roles)."""
+        if s.role not in POSITION_ROLES and not (s.role == SensorRole.generic and s.pos_mm is not None):
+            return None
+        if s.pos_mm is not None:
+            return min(float(s.pos_mm), float(self.module.length_mm))
+        if s.role == SensorRole.entry:
+            return 0.0
+        if s.role == SensorRole.exit:
+            return float(self.module.length_mm)
+        if s.role == SensorRole.divert:
+            return self.divert_pos_mm()
+        return self.module.length_mm / 2
+
+    def divert_pos_mm(self) -> float:
+        """Where diverted items leave the main line (mm from the entry end)."""
+        L = float(self.module.length_mm)
+        for a in self.actuators:
+            if a.kind == "diverter" and a.pos_mm is not None:
+                return min(float(a.pos_mm), L)
+        if self.module.type == "tilt":
+            n = max(4, min(20, round(L / 350)))
+            return L - L / n / 2          # centre of the last tray
+        return L * 0.66
+
+    @property
+    def has_diverter(self) -> bool:
+        return any(a.kind == "diverter" for a in self.actuators)
+
     def sensors_by_role(self, role: SensorRole) -> list[SensorCfg]:
         return [s for s in self.sensors if s.role == role]
-
-    def sensor_position(self, s: SensorCfg) -> float | None:
-        """Mounting position along the conveyor (mm from entry end); None = not positional."""
-        if s.position_mm is not None:
-            return s.position_mm
-        length = float(self.module.length_mm)
-        return {SensorRole.entry: 0.0, SensorRole.exit: length,
-                SensorRole.mid: length / 2}.get(s.role)
 
     @property
     def recipe(self) -> Recipe:

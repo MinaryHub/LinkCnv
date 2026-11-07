@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { MetricsResp, Snapshot } from '../api'
 import { api } from '../api'
+import { Empty, PageHeader, Segmented } from '../components'
 import { useT } from '../i18n'
+import { Icon } from '../icons'
 
 const RANGES = [5, 30, 120] // minutes
 
@@ -21,24 +23,13 @@ export default function Diagnostics({ snap }: { snap: Snapshot }) {
 
   const diag = snap.diag?.[motor]
   return (
-    <div className="mx-auto max-w-5xl space-y-4">
-      {/* filter row */}
-      <div className="card flex flex-wrap items-center gap-2">
-        <span className="label">{t('진단')}</span>
-        {motors.map((m) => (
-          <button key={m} onClick={() => setMotor(m)}
-            className={`rounded-lg px-3 py-1.5 text-sm ${m === motor ? 'bg-emerald-600 text-white' : 'bg-zinc-800 text-zinc-300'}`}>{m}</button>
-        ))}
-        <div className="ml-auto flex items-center gap-1">
-          {RANGES.map((r) => (
-            <button key={r} onClick={() => setMinutes(r)}
-              className={`rounded-lg px-2.5 py-1 text-xs ${r === minutes ? 'bg-zinc-700 text-white' : 'text-zinc-400'}`}>{r}{t('분')}</button>
-          ))}
-          <button className="ml-2 rounded-lg bg-zinc-800 px-2.5 py-1 text-xs" onClick={() => setTable(!table)}>
-            {table ? t('차트로 보기') : t('표로 보기')}
-          </button>
-        </div>
-      </div>
+    <div className="mx-auto max-w-6xl space-y-4">
+      <PageHeader icon="diag" title={t('진단')} sub={t('모터 전류 트렌드')}
+        actions={<>
+          {motors.length > 1 && <Segmented value={motor} options={motors.map((m) => ({ v: m, label: m }))} onChange={setMotor} />}
+          <Segmented size="sm" value={String(minutes)} options={RANGES.map((r) => ({ v: String(r), label: `${r}${t('분')}` }))} onChange={(v) => setMinutes(+v)} />
+          <button className="btn btn-sm btn-ghost" onClick={() => setTable(!table)}><Icon name={table ? 'diag' : 'recipe'} size={15} />{table ? t('차트로 보기') : t('표로 보기')}</button>
+        </>} />
 
       {/* predictive summary tiles */}
       {diag && (
@@ -51,7 +42,7 @@ export default function Diagnostics({ snap }: { snap: Snapshot }) {
       )}
 
       {!resp || resp.data.length === 0 ? (
-        <div className="card py-10 text-center text-sm text-zinc-500">{t('데이터 없음')}</div>
+        <div className="card"><Empty icon="diag">{t('데이터 없음')}</Empty></div>
       ) : table ? (
         <DataTable resp={resp} />
       ) : (

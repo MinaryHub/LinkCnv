@@ -262,7 +262,7 @@ export default function Sim3D({ snap }: { snap: Snapshot }) {
               <li key={x.name} className="flex items-center gap-2">
                 <span className={`h-2.5 w-2.5 rounded-full ${x.value ? (x.role === 'estop' || x.role === 'overload' ? 'bg-red-500' : 'bg-emerald-400') : 'bg-zinc-700'}`} />
                 <span className="truncate">{x.name}</span>
-                {x.position_mm != null && <span className="ml-auto text-[10px] text-zinc-500">{x.position_mm}mm</span>}
+                {x.pos_mm != null && <span className="ml-auto text-[10px] text-zinc-500">{x.pos_mm}mm</span>}
               </li>
             ))}
           </ul>

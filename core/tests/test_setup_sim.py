@@ -108,7 +108,7 @@ def test_mid_sensor_uses_position():
 def test_nc_inputs_idle_healthy_in_sim():
     sensors = _profile().model_dump()["sensors"] + [
         {"name": "ovl", "driver": "sim", "di": 6, "role": "overload", "nc": True},
-        {"name": "nc_eye", "driver": "sim", "di": 7, "role": "mid", "nc": True, "position_mm": 600},
+        {"name": "nc_eye", "driver": "sim", "di": 7, "role": "mid", "nc": True, "pos_mm": 600},
     ]
     d = _sim(_profile(sensors=sensors))
     assert d.di[6] is True                                 # closed contact -> not overloaded
@@ -185,7 +185,7 @@ async def test_api_presets_lint_and_sim_items(client):
     assert r.status_code == 409                            # occupied
     s = (await client.get("/api/status")).json()
     assert s["sim"]["items"][0]["id"] == "P1"
-    assert any(x["position_mm"] is not None for x in s["sensors"])
+    assert any(x["pos_mm"] is not None for x in s["sensors"])
     r = await client.post("/api/sim", json={"op": "auto_feed", "interval_ms": 2000,
                                             "size": "small"})
     assert r.json()["auto_feed_ms"] == 2000

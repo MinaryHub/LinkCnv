@@ -7,20 +7,23 @@ import { ErrorBar } from '../components'
 import { useI18n } from '../i18n'
 import type { Pick } from '../three/ConveyorScene'
 import { Check, DrvSel, F, Num } from './formkit'
-import { addMotorOfType, addSensorOfRole, LintPanel, MotorSection, SensorEditor, uniqueName } from './setup'
+import { addMotorOfType, addSensorOfRole, divertPosOf, LintPanel, MotorSection, SensorEditor, uniqueName } from './setup'
 
 export type Sel = { kind: 'module' | 'sensor' | 'motor' | 'actuator'; index: number } | null
 type Up = (fn: (d: Profile) => void) => void
 
 const TYPES = ['belt', 'roller', 'chain', 'tilt', 'diverter', 'lift', 'custom']
 const ACT_KINDS = ['stopper', 'lift', 'diverter', 'lamp', 'generic']
-const PLACE_ROLES = ['entry', 'mid', 'exit', 'generic']        // need a position: click the belt
+const PLACE_ROLES = ['entry', 'mid', 'accel', 'decel', 'divert', 'exit', 'generic']   // click the belt
 const DIRECT_ROLES = ['estop', 'overload', 'home']              // no position: added at once
 
+const POINT_ROLES = ['entry', 'exit', 'mid', 'accel', 'decel', 'divert']
+/** mirrors Profile.sensor_pos_mm in the backend */
 export function sensorPos(d: Profile, s: any): number | null {
-  if (s.position_mm != null) return s.position_mm
   const L = Number(d.module.length_mm) || 1000
-  return s.role === 'entry' ? 0 : s.role === 'exit' ? L : s.role === 'mid' ? L / 2 : null
+  if (!POINT_ROLES.includes(s.role) && !(s.role === 'generic' && s.pos_mm != null)) return null
+  if (s.pos_mm != null) return Math.min(Number(s.pos_mm), L)
+  return s.role === 'entry' ? 0 : s.role === 'exit' ? L : s.role === 'divert' ? divertPosOf(d) : L / 2
 }
 
 /** Live snapshot with the draft's layout (module, sensors, outputs, motors) for the scene. */
@@ -31,7 +34,7 @@ export function draftSnap(live: Snapshot, d: Profile): Snapshot {
     ...live,
     module: { ...live.module, ...d.module },
     sensors: (d.sensors ?? []).map((s: any) => ({
-      name: s.name, role: s.role, kind: s.kind ?? null, di: s.di, driver: s.driver, position_mm: sensorPos(d, s),
+      name: s.name, role: s.role, kind: s.kind ?? null, di: s.di, driver: s.driver, pos_mm: sensorPos(d, s),
       value: live.sensors.find((x) => x.name === s.name)?.value ?? null,
     })),
     outputs: (d.actuators ?? []).map((a: any) => ({ name: a.name, kind: a.kind, value: live.outputs.find((x) => x.name === a.name)?.value ?? false })),
@@ -59,10 +62,10 @@ export function pickToSel(p: Pick | null, d: Profile | null): Sel {
 export function applyDrag(d: Profile, p: Pick, mm: number) {
   if (p.kind === 'sensor') {
     const s = d.sensors.find((x: any) => x.name === p.id)
-    if (s) s.position_mm = mm
+    if (s) s.pos_mm = mm
   } else if (p.id === 'length') {
     d.module.length_mm = mm
-    for (const s of d.sensors) if (s.position_mm != null && s.position_mm > mm) s.position_mm = mm
+    for (const s of d.sensors) if (s.pos_mm != null && s.pos_mm > mm) s.pos_mm = mm
   } else if (p.id === 'width') {
     d.module.width_mm = mm
   }

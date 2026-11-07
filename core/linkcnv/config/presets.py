@@ -44,6 +44,15 @@ SENSOR_ROLES: list[dict[str, Any]] = [
     {"id": "mid", "label": "중간 감지", "label_en": "Mid",
      "desc": "긴 컨베이어/존 축적에서 중간 위치의 물품 유무를 감지합니다.",
      "kind": "photo_eye", "nc": False, "debounce_ms": 20, "position": "middle", "required": False},
+    {"id": "accel", "label": "가속 구간 시작", "label_en": "Accel zone",
+     "desc": "이 센서를 지난 물품은 레시피의 가속 속도로 이송합니다 (존 속도 제어).",
+     "kind": "photo_eye", "nc": False, "debounce_ms": 20, "position": "middle", "required": False},
+    {"id": "decel", "label": "감속 구간 시작", "label_en": "Decel zone",
+     "desc": "이 센서를 지난 물품은 레시피의 감속 속도로 이송합니다 (출구 정지 전 충격 완화).",
+     "kind": "photo_eye", "nc": False, "debounce_ms": 20, "position": "middle", "required": False},
+    {"id": "divert", "label": "분기 위치", "label_en": "Divert point",
+     "desc": "분기기/틸트 트레이 위치의 물품 감지. 물품별 직진/분기 결정이 여기서 적용됩니다.",
+     "kind": "photo_eye", "nc": False, "debounce_ms": 20, "position": "divert", "required": False},
     {"id": "estop", "label": "비상정지 (E-Stop)", "label_en": "E-Stop",
      "desc": "최우선 정지 입력. 단선 시에도 정지하도록 반드시 NC(B접점)로 배선합니다.",
      "kind": "safety", "nc": True, "debounce_ms": 5, "position": None, "required": True},
@@ -63,9 +72,10 @@ SENSOR_SETS: dict[str, list[tuple[str, str]]] = {
     "belt": [("in_pe", "entry"), ("out_pe", "exit"), ("estop", "estop"), ("ovl", "overload")],
     "roller": [("in_pe", "entry"), ("mid_pe", "mid"), ("out_pe", "exit"), ("estop", "estop")],
     "chain": [("in_pe", "entry"), ("out_pe", "exit"), ("estop", "estop"), ("ovl", "overload")],
-    "diverter": [("in_pe", "entry"), ("out_pe", "exit"), ("arm_home", "home"), ("estop", "estop")],
+    "diverter": [("in_pe", "entry"), ("div_pe", "divert"), ("out_pe", "exit"), ("arm_home", "home"),
+                 ("estop", "estop")],
     "lift": [("in_pe", "entry"), ("out_pe", "exit"), ("lift_home", "home"), ("estop", "estop")],
-    "tilt": [("in_pe", "entry"), ("out_pe", "exit"), ("estop", "estop")],
+    "tilt": [("in_pe", "entry"), ("div_pe", "divert"), ("out_pe", "exit"), ("estop", "estop")],
     "custom": [("in_pe", "entry"), ("out_pe", "exit"), ("estop", "estop")],
 }
 
@@ -248,9 +258,9 @@ def lint_profile(raw: dict | Profile) -> list[dict]:
         if s.role.value == "estop" and not s.nc:
             out.append(_issue("error", f"sensors.{i}.nc",
                               f"{s.name}: E-Stop은 NC(B접점)여야 단선 시에도 정지합니다."))
-        if s.position_mm is not None and not (0 <= s.position_mm <= length):
-            out.append(_issue("warning", f"sensors.{i}.position_mm",
-                              f"{s.name}: 위치 {s.position_mm}mm 가 컨베이어 길이(0~{int(length)}) 밖입니다."))
+        if s.pos_mm is not None and not (0 <= s.pos_mm <= length):
+            out.append(_issue("warning", f"sensors.{i}.pos_mm",
+                              f"{s.name}: 위치 {s.pos_mm}mm 가 컨베이어 길이(0~{int(length)}) 밖입니다."))
         if s.debounce_ms > 200:
             out.append(_issue("info", f"sensors.{i}.debounce_ms",
                               f"{s.name}: 디바운스 {s.debounce_ms}ms 는 길어 응답이 느려질 수 있습니다."))

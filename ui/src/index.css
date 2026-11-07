@@ -2,16 +2,37 @@
 
 :root { color-scheme: dark; }
 html, body, #root { height: 100%; }
-body { font-family: ui-sans-serif, system-ui, -apple-system, "Noto Sans KR", sans-serif; -webkit-tap-highlight-color: transparent; }
-.btn { @apply inline-flex items-center justify-center rounded-xl px-5 py-3 text-base font-semibold select-none transition active:scale-95 disabled:opacity-40 disabled:active:scale-100; }
-.btn-lg { @apply px-6 py-5 text-lg; }
-.btn-primary { @apply bg-emerald-600 hover:bg-emerald-500 text-white; }
-.btn-danger { @apply bg-red-600 hover:bg-red-500 text-white; }
-.btn-warn { @apply bg-amber-500 hover:bg-amber-400 text-black; }
-.btn-ghost { @apply bg-zinc-800 hover:bg-zinc-700 text-zinc-100; }
-.card { @apply rounded-2xl bg-zinc-900 border border-zinc-800 p-4; }
-.label { @apply text-xs uppercase tracking-wider text-zinc-400; }
-.input { @apply w-full rounded-lg bg-zinc-800 border border-zinc-700 px-3 py-2 text-sm focus:outline-none focus:border-emerald-500; }
+body {
+  font-family: "Pretendard", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Noto Sans KR", "Malgun Gothic", sans-serif;
+  -webkit-tap-highlight-color: transparent;
+  background: #09090b;
+}
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: #27272a; border-radius: 8px; border: 2px solid #09090b; }
+::-webkit-scrollbar-track { background: transparent; }
+
+/* buttons: min 44px touch height */
+.btn { @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 text-[15px] font-semibold select-none transition active:scale-[.97] disabled:opacity-35 disabled:active:scale-100 disabled:cursor-not-allowed; }
+.btn-sm { @apply min-h-9 rounded-lg px-3 text-sm; }
+.btn-lg { @apply min-h-16 text-lg; }
+.btn-primary { @apply bg-emerald-600 text-white hover:bg-emerald-500 shadow-[0_1px_0_rgba(255,255,255,.12)_inset]; }
+.btn-danger { @apply bg-red-600 text-white hover:bg-red-500; }
+.btn-warn { @apply bg-amber-500 text-black hover:bg-amber-400; }
+.btn-ghost { @apply bg-zinc-800/80 text-zinc-100 hover:bg-zinc-700/80 ring-1 ring-inset ring-white/5; }
+.btn-quiet { @apply bg-transparent text-zinc-300 hover:bg-zinc-800; }
+
+/* surfaces */
+.card { @apply rounded-2xl border border-zinc-800/80 bg-zinc-900/60 p-4; }
+.card-h { @apply mb-3 flex min-h-8 flex-wrap items-center gap-2; }
+.card-t { @apply flex items-center gap-2 text-[13px] font-semibold tracking-wide text-zinc-200; }
+.card-t > svg { @apply text-zinc-500; }
+.sub { @apply text-xs text-zinc-500; }
+.label { @apply text-xs font-medium text-zinc-400; }
+.input { @apply min-h-10 w-full rounded-lg border border-zinc-700/80 bg-zinc-950/60 px-3 py-2 text-sm transition placeholder:text-zinc-600 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 disabled:opacity-40; }
+.chip { @apply inline-flex items-center gap-1.5 rounded-md bg-zinc-800/80 px-2 py-0.5 text-xs text-zinc-300; }
+.kv { @apply flex items-center justify-between gap-3 py-1.5 text-sm; }
+.kv > :first-child { @apply text-zinc-400; }
+.kv > :last-child { @apply font-medium tabular-nums text-zinc-100; }
 
 /* <Perm> wraps controls in a <fieldset>; let it vanish from layout when asked */
 fieldset.contents-fieldset { display: contents; }
