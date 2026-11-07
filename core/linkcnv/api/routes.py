@@ -89,6 +89,19 @@ async def set_route(req: RouteReq, _role: str = require("operator")) -> dict:
         raise _err(e)
 
 
+class LiftReq(BaseModel):
+    up: bool
+
+
+@router.post("/control/lift")
+async def set_lift(req: LiftReq, _role: str = require("operator")) -> dict:
+    """Lift conveyor: raise (up=true) or lower the deck. Allowed when idle or in manual."""
+    try:
+        return await ctx().controller.send("lift", up=req.up)
+    except Exception as e:  # noqa: BLE001
+        raise _err(e)
+
+
 # ---------------------------------------------------------------- io
 class DoReq(BaseModel):
     value: bool

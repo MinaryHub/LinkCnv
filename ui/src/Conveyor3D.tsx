@@ -128,7 +128,7 @@ export default function Conveyor3D({ snap, className = "h-[280px] sm:h-[340px]" 
   const type = snap.module.type
   const diverterOut = snap.outputs.find((o) => o.kind === 'diverter')
   const liftOut = snap.outputs.find((o) => o.kind === 'lift')
-  const LIFT = 34
+  const LIFT = 56
   const liftOff = type === 'lift' && liftOut?.value ? LIFT : 0
   /** animated surface: pattern of period p sliding at belt speed */
   const slide = (p: number): CSSProperties => ({
@@ -166,7 +166,7 @@ export default function Conveyor3D({ snap, className = "h-[280px] sm:h-[340px]" 
           {rev ? `← ${lbl('역')}` : `${lbl('정')} →`}
         </Face>
 
-        <Supports type={type} c={ctx} lift={LIFT} />
+        <Supports type={type} c={ctx} lift={LIFT} up={liftOff > 0} />
 
         {/* everything on the deck rides the lift (lift type) */}
         <div className="absolute left-0 top-0" style={{ transformStyle: 'preserve-3d', transform: `translateZ(${liftOff}px)`, transition: 'transform .9s ease-in-out' }}>
@@ -246,7 +246,7 @@ export default function Conveyor3D({ snap, className = "h-[280px] sm:h-[340px]" 
       <div className="pointer-events-none absolute left-3 top-2 flex max-w-[calc(100%-150px)] flex-wrap items-center gap-y-1 text-[11px] text-zinc-400">
         <span className="mr-1 rounded bg-zinc-800/90 px-1.5 py-0.5 font-semibold text-zinc-200">{typeLbl}</span>
         {lenMm}×{widMm}mm
-        {type === 'lift' && liftOut && <span className={`ml-2 rounded px-1.5 py-0.5 font-semibold ${liftOut.value ? 'bg-emerald-600 text-white' : 'bg-zinc-800 text-zinc-300'}`}>{lbl(liftOut.value ? '리프트 상승' : '리프트 하강')}</span>}
+        {type === 'lift' && <span className={`ml-2 rounded px-1.5 py-0.5 font-semibold ${liftOut?.value ? 'bg-emerald-600 text-white' : liftOut ? 'bg-zinc-800 text-zinc-300' : 'bg-amber-600 text-black'}`}>{lbl(!liftOut ? '리프트 출력 없음' : liftOut.value ? '▲ 리프트 상승' : '▼ 리프트 하강')}</span>}
         {routed && diverterOut && <span className={`ml-2 rounded px-1.5 py-0.5 font-semibold ${diverterOut.value ? 'bg-amber-500 text-black' : 'bg-zinc-800 text-zinc-300'}`}>{lbl(diverterOut.value ? '분기' : '직진')}</span>}
         {zones.length > 0 && (
           <span className="ml-2 rounded px-1.5 py-0.5 font-semibold text-white" style={{ background: zone === 'normal' ? '#3f3f46' : ZONE_COLOR[zone] }}>
@@ -444,15 +444,30 @@ function Rails({ type, c, id }: { type: string; c: DeckCtx; id: string }) {
 }
 
 /** Legs, or base + guide columns for a lift. */
-function Supports({ type, c, lift }: { type: string; c: DeckCtx; lift: number }) {
+function Supports({ type, c, lift, up }: { type: string; c: DeckCtx; lift: number; up?: boolean }) {
   const { L, W, Z, T } = c
   if (type === 'lift') {
-    const posts = [[-2, -14], [-2, W + 8], [L - 4, -14], [L - 4, W + 8]]
+    const BASE = 10
+    const posts = [[-4, -16], [-4, W + 9], [L - 3, -16], [L - 3, W + 9]]
+    const gap = Z - T - BASE + (up ? lift : 0)          // base top -> deck underside
+    const arm = Math.max(lift + Z - T - BASE + 14, Math.min(L * 0.3, 150))
     return (
       <>
-        <Box x={-10} y={-20} z={0} w={L + 20} d={W + 40} h={6} c="#27272a" />
-        {posts.map(([x, y], i) => <Box key={i} x={x} y={y} z={6} w={7} d={7} h={Z + lift + 6} c="#71717a" />)}
-        {[0.25, 0.75].map((f) => <Box key={f} x={L * f - 8} y={W / 2 - 8} z={6} w={16} d={16} h={Z - T - 6} c="#a16207" />)}
+        {/* base frame with hazard striping */}
+        <Box x={-14} y={-24} z={0} w={L + 28} d={W + 48} h={BASE} c="#27272a"
+          top={<div className="h-full w-full p-[7px]" style={{ background: 'repeating-linear-gradient(45deg,#eab308 0 8px,#1c1917 8px 16px)' }}>
+            <div className="h-full w-full bg-[#27272a]" /></div>}
+          front={<div className="flex h-full items-center justify-center text-[8px] font-black tracking-[0.3em] text-yellow-400">LIFT</div>} />
+        {/* guide columns + up/down scale */}
+        {posts.map(([x, y], i) => <Box key={i} x={x} y={y} z={BASE} w={8} d={8} h={Z + lift + 8} c="#a1a1aa" />)}
+        {posts.map(([x, y], i) => <Box key={'cap' + i} x={x - 2} y={y - 2} z={Z + lift + BASE + 8} w={12} d={12} h={3} c="#eab308" />)}
+        {/* scissor mechanisms (both sides, two stations) */}
+        {[0.27, 0.73].map((f) => [3, W - 9].map((y) => (
+          <Scissor key={`${f}-${y}`} cx={L * f} y={y} zb={BASE} h={gap} len={arm} />
+        )))}
+        {/* hydraulic cylinder in the middle */}
+        <Box x={L / 2 - 7} y={W / 2 - 7} z={BASE} w={14} d={14} h={Math.max(8, gap * 0.55)} c="#b45309" anim />
+        <Box x={L / 2 - 3} y={W / 2 - 3} z={BASE} w={6} d={6} h={gap} c="#d4d4d8" anim />
       </>
     )
   }
@@ -465,6 +480,23 @@ function Supports({ type, c, lift }: { type: string; c: DeckCtx; lift: number })
       <Box x={10} y={W + 6} z={14} w={L - 20} d={4} h={4} c="#3f3f46" />
     </>
   )
+}
+
+/** Scissor lift pair of arms in the x-z plane at depth y; animates when h changes. */
+function Scissor({ cx, y, zb, h, len }: { cx: number; y: number; zb: number; h: number; len: number }) {
+  const hh = Math.min(h, len - 4)
+  const span = Math.sqrt(len * len - hh * hh)
+  const th = (Math.atan2(hh, span) * 180) / Math.PI
+  const x0 = cx - span / 2
+  const arm = (key: string, z: number, ang: number, col: string) => (
+    <div key={key} className="absolute left-0 top-0" style={{
+      transformStyle: 'preserve-3d', transformOrigin: '0 0 0', transition: 'transform .9s ease-in-out',
+      transform: `translate3d(${x0}px,${y}px,${z}px) rotateY(${ang}deg)`,
+    }}>
+      <Box x={0} y={0} z={-3} w={len} d={6} h={6} c={col} />
+    </div>
+  )
+  return <>{arm('a', zb, -th, '#eab308')}{arm('b', zb + hh, th, '#ca8a04')}</>
 }
 
 /** Swing arm: parked along the back rail, swings across the belt toward the branch when ON. */

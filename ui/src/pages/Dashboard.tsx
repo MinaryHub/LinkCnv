@@ -6,13 +6,14 @@ import Conveyor3D from '../Conveyor3D'
 import { useT } from '../i18n'
 import { Icon } from '../icons'
 import { HelpLabel, TipBody, useHelp, useTip } from '../tooltip'
+import { DIVERT_MODE, TYPE_IO, addTypeIo } from '../typeIo'
 
 export default function Dashboard({ snap }: { snap: Snapshot }) {
   const t = useT()
   const { run } = useAction()
   const estopped = snap.state === 'estop'
-  const dv = snap.divert?.enabled ? snap.divert : null
   const routedType = snap.module.type === 'diverter' || snap.module.type === 'tilt'
+  const dv = routedType && snap.divert?.enabled ? snap.divert : null
   return (
     <div className="mx-auto grid max-w-[1600px] gap-4 xl:grid-cols-12">
       {/* conveyor */}
@@ -39,7 +40,8 @@ export default function Dashboard({ snap }: { snap: Snapshot }) {
       {/* control + recipe */}
       <div className="flex flex-col gap-4 xl:col-span-4">
         <ControlCard snap={snap} />
-        {(dv || routedType) && <DivertCard snap={snap} />}
+        {routedType && <DivertCard snap={snap} />}
+        {snap.module.type === 'lift' && <LiftCard snap={snap} />}
         <RecipeCard snap={snap} />
       </div>
 
@@ -97,15 +99,48 @@ function RecipeCard({ snap }: { snap: Snapshot }) {
         {r.idle_stop_ms > 0 && row('무부하 정지(ms)', `${r.idle_stop_ms}ms`)}
         {hasZones && row('가속 속도 %', `${r.accel_speed_pct ?? '—'}%`)}
         {hasZones && row('감속 속도 %', `${r.decel_speed_pct ?? '—'}%`)}
-        {snap.divert?.enabled && row('분기 모드', t(DIVERT_MODE[r.divert_mode] ?? r.divert_mode) + (r.divert_mode === 'pattern' ? ` (${r.divert_pattern || '—'})` : ''))}
+        {snap.divert?.enabled && ['diverter', 'tilt'].includes(snap.module.type) && row('분기 모드', t(DIVERT_MODE[r.divert_mode] ?? r.divert_mode) + (r.divert_mode === 'pattern' ? ` (${r.divert_pattern || '—'})` : ''))}
       </div>
     </Card>
   )
 }
 
 /* ------------------------------------------------------------------ routing */
-export const DIVERT_MODE: Record<string, string> = {
-  off: '항상 직진', all: '모두 분기', alternate: '교대 (2개 중 1개)', pattern: 'ID 패턴', command: '지정 물품만',
+/** Lift conveyor: raise / lower the deck (idle or manual only). */
+function LiftCard({ snap }: { snap: Snapshot }) {
+  const t = useT()
+  const { busy, err, run } = useAction()
+  const lift = snap.outputs.find((o) => o.kind === 'lift')
+  const canMove = snap.state === 'idle' || snap.state === 'manual'
+  const addIo = () => run(async () => {
+    if (snap.state === 'running' || snap.state === 'manual') throw new Error(t('정지(대기) 상태에서 추가하세요'))
+    const p = await api.profile()
+    addTypeIo(p)
+    await api.saveProfile(p)
+  })
+  return (
+    <Card title={t('리프트')} icon="arrowUp"
+      actions={lift && <span className={`rounded-md px-2 py-0.5 text-xs font-bold ${lift.value ? 'bg-emerald-600 text-white' : 'bg-zinc-700 text-zinc-300'}`}>{t(lift.value ? '상승' : '하강')}</span>}>
+      <ErrorBar err={err} />
+      {!lift ? (
+        <div className="rounded-xl bg-amber-500/10 px-3 py-2.5 text-sm text-amber-300 ring-1 ring-inset ring-amber-500/30">
+          <div className="font-semibold">{t('리프트 출력(lift)이 없습니다')}</div>
+          <div className="mt-1 text-amber-200/80">{t(TYPE_IO.lift.note)}</div>
+          <button className="btn btn-sm btn-warn mt-2" disabled={busy} onClick={addIo}><Icon name="plus" size={15} />{t('리프트 출력 추가')}</button>
+        </div>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-2">
+            <button className={`btn btn-lg ${lift.value ? 'btn-primary' : 'btn-ghost'}`} disabled={busy || !canMove || lift.value} onClick={() => run(() => api.lift(true))}>
+              <Icon name="arrowUp" size={20} />{t('상승')}</button>
+            <button className={`btn btn-lg ${!lift.value ? 'btn-primary' : 'btn-ghost'}`} disabled={busy || !canMove || !lift.value} onClick={() => run(() => api.lift(false))}>
+              <Icon name="arrowDown" size={20} />{t('하강')}</button>
+          </div>
+          <div className="sub mt-2">{canMove ? `${lift.name} · DO` : t('운전 중에는 리프트를 움직일 수 없습니다. 정지 후 조작하세요.')}</div>
+        </>
+      )}
+    </Card>
+  )
 }
 
 function DivertCard({ snap }: { snap: Snapshot }) {

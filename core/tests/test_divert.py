@@ -102,3 +102,22 @@ async def test_route_command_requires_diverter(sim_profile):
             await c.send("route", divert=True)
     finally:
         await c.stop()
+
+
+async def test_lift_command(sim_profile):
+    p = sim_profile
+    p.module.type = "lift"
+    p.actuators.append(ActuatorCfg(name="lift", driver="sim", do=8, kind="lift"))
+    c = Controller(p)
+    await c.start()
+    try:
+        await c.send("lift", up=True)
+        assert c.outputs["lift"] is True
+        await c.send("start")
+        with pytest.raises(RuntimeError):          # not while transporting
+            await c.send("lift", up=False)
+        await c.send("stop")
+        await c.send("lift", up=False)
+        assert c.outputs["lift"] is False
+    finally:
+        await c.stop()

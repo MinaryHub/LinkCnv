@@ -227,6 +227,17 @@ class Controller:
             else:
                 self.seq.pending_carrier = cid
             return {"carrier": cid}
+        elif n == "lift":
+            # lift conveyor: raise / lower the deck. Only while the belt is stopped (idle) or in
+            # manual - never while transporting (items could fall) or during an alarm.
+            lifts = [x for x in self.profile.actuators if x.kind == "lift"]
+            if not lifts:
+                raise RuntimeError("no lift actuator in profile")
+            if self.sm.state not in (State.idle, State.manual):
+                raise RuntimeError(f"lift only when stopped (idle) or in manual, not {self.sm.state}")
+            for x in lifts:
+                await self._write_do(x.name, bool(a["up"]))
+            return {"lift": bool(a["up"])}
         elif n == "route":
             # upper level / operator: route of the next entering item (None = follow the recipe)
             if not self.profile.has_diverter:

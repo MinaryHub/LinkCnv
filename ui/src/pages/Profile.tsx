@@ -3,7 +3,7 @@ import type { Profile, Snapshot } from '../api'
 import { api } from '../api'
 import { ErrorBar, Switch, useAction } from '../components'
 import { Icon, type IconName } from '../icons'
-import { DIVERT_MODE } from './Dashboard'
+import { DIVERT_MODE, TYPE_IO, addTypeIo, divertPos, missingTypeIo } from '../typeIo'
 import { useT } from '../i18n'
 import { TipBody, useHelp, useTip } from '../tooltip'
 
@@ -14,24 +14,37 @@ const DIVERT_MODES = ['off', 'all', 'alternate', 'pattern', 'command']
 const ACT_KINDS = ['stopper', 'lift', 'diverter', 'lamp', 'generic']
 const TYPES = ['belt', 'roller', 'chain', 'tilt', 'diverter', 'lift', 'custom']
 
+/** Unsaved edits survive navigating to another page (cleared on save / discard). */
+let draft: { p: Profile; orig: string } | null = null
+
 export default function ProfilePage({ snap }: { snap: Snapshot }) {
   const t = useT()
-  const [p, setP] = useState<Profile | null>(null)
+  const [p, setP] = useState<Profile | null>(() => draft?.p ?? null)
   const [templates, setTemplates] = useState<{ file: string; name?: string; type?: string }[]>([])
   const [raw, setRaw] = useState(false)
   const [rawText, setRawText] = useState('')
   const [saved, setSaved] = useState(false)
-  const [orig, setOrig] = useState('')
+  const [orig, setOrig] = useState(() => draft?.orig ?? '')
   const { busy, err, run } = useAction()
 
-  useEffect(() => { api.profile().then((x) => { setP(x); setOrig(JSON.stringify(x)) }); api.templates().then(setTemplates) }, [])
+  const load = () => api.profile().then((x) => { draft = null; setP(x); setOrig(JSON.stringify(x)) })
+  useEffect(() => { if (!draft) load(); api.templates().then(setTemplates) }, [])
   useEffect(() => { if (p) setRawText(JSON.stringify(p, null, 2)) }, [p, raw])
+  const isDirty = !!p && JSON.stringify(p) !== orig
+  // keep the draft across page changes, and warn before closing the tab
+  useEffect(() => {
+    draft = isDirty ? { p: p!, orig } : null
+    if (!isDirty) return
+    const h = (e: BeforeUnloadEvent) => { e.preventDefault() }
+    window.addEventListener('beforeunload', h)
+    return () => window.removeEventListener('beforeunload', h)
+  }, [p, orig, isDirty])
   if (!p) return null
 
   const up = (fn: (d: Profile) => void) => { const d = structuredClone(p); fn(d); setP(d) }
   const save = () => run(async () => {
     const data = raw ? JSON.parse(rawText) : p
-    await api.saveProfile(data); setP(data); setOrig(JSON.stringify(data)); setSaved(true); setTimeout(() => setSaved(false), 2000)
+    await api.saveProfile(data); draft = null; setP(data); setOrig(JSON.stringify(data)); setSaved(true); setTimeout(() => setSaved(false), 2000)
   })
   const locked = snap.state === 'running' || snap.state === 'manual'
   const driverNames = (p.drivers ?? []).map((d: any) => d.name)
@@ -54,10 +67,12 @@ export default function ProfilePage({ snap }: { snap: Snapshot }) {
             {templates.map((t) => <option key={t.file} value={t.file}>{t.name ?? t.file} ({t.type})</option>)}
           </select>
           <button className={`btn btn-ghost ${raw ? '!bg-zinc-700' : ''}`} onClick={() => setRaw(!raw)}><Icon name="code" size={16} />{raw ? t('폼 보기') : 'JSON'}</button>
+          {dirty && <button className="btn btn-ghost" disabled={busy} onClick={() => run(load)}><Icon name="x" size={16} />{t('변경 취소')}</button>}
           <button className="btn btn-primary" disabled={busy || locked || (!dirty && !saved)} onClick={save}><Icon name={saved ? 'check' : 'save'} size={16} />{t(saved ? '저장됨 ✓' : '저장 & 적용')}</button>
         </div>
        </div>
         {locked && <div className="mt-2 flex items-center gap-2 text-sm text-amber-400"><Icon name="alert" size={15} />{t('운전/수동 중에는 저장할 수 없습니다. 먼저 정지하세요.')}</div>}
+        {dirty && !locked && <div className="mt-2 flex items-center gap-2 text-sm text-amber-300"><Icon name="alert" size={15} />{t('저장하지 않은 변경사항이 있습니다. "저장 & 적용"을 눌러야 컨트롤러와 대시보드(3D 포함)에 반영됩니다.')}</div>}
         {err && <div className="mt-2"><ErrorBar err={err} /></div>}
       </div>
 
@@ -284,40 +299,10 @@ function JsonInput({ value, onChange }: { value: any; onChange: (v: any) => void
 }
 
 /* ------------------------------------------------------------------ type-specific I/O */
-/** Default divert position (mirrors Profile.divert_pos_mm in the backend). */
-function divertPos(p: Profile): number {
-  const L = Number(p.module.length_mm)
-  const a = p.actuators.find((x: any) => x.kind === 'diverter' && x.pos_mm != null)
-  if (a) return Math.min(Number(a.pos_mm), L)
-  if (p.module.type === 'tilt') { const n = Math.max(4, Math.min(20, Math.round(L / 350))); return L - L / n / 2 }
-  return L * 0.66
-}
-
-/** What each conveyor type needs on top of a plain belt, so its control features work. */
-const TYPE_IO: Record<string, { act?: { kind: string; name: string }; sensor?: { role: string; name: string }; note: string }> = {
-  diverter: { act: { kind: 'diverter', name: 'diverter' }, sensor: { role: 'divert', name: 'div_pe' },
-    note: '분기 암 출력(diverter)과 분기 위치 센서(divert)가 있어야 물품별로 직진/분기를 제어합니다.' },
-  tilt: { act: { kind: 'diverter', name: 'tilt' }, sensor: { role: 'divert', name: 'div_pe' },
-    note: '트레이 틸트 출력(diverter)과 틸트 위치 센서(divert)가 있어야 물품별로 배출을 제어합니다.' },
-  lift: { act: { kind: 'lift', name: 'lift' }, note: '리프트 상승/하강 출력(lift)이 필요합니다. 수동조작에서 동작시킬 수 있습니다.' },
-}
-
 function TypeIo({ p, up }: { p: Profile; up: (fn: (d: Profile) => void) => void }) {
   const t = useT()
   const need = TYPE_IO[p.module.type]
-  if (!need) return null
-  const hasAct = !need.act || p.actuators.some((a: any) => a.kind === need.act!.kind)
-  const hasSensor = !need.sensor || p.sensors.some((s: any) => s.role === need.sensor!.role)
-  if (hasAct && hasSensor) return null
-  const add = () => up((d) => {
-    const drv = d.drivers[0]?.name ?? 'sim'
-    const free = (used: number[]) => { let c = 0; while (used.includes(c)) c++; return c }
-    const uniq = (base: string, names: string[]) => { let n = base, k = 2; while (names.includes(n)) n = `${base}${k++}`; return n }
-    if (!hasAct) d.actuators.push({ name: uniq(need.act!.name, d.actuators.map((a: any) => a.name)), driver: drv,
-      do: free(d.actuators.filter((a: any) => a.driver === drv).map((a: any) => a.do)), kind: need.act!.kind, default_on: false })
-    if (!hasSensor) d.sensors.push({ name: uniq(need.sensor!.name, d.sensors.map((s: any) => s.name)), driver: drv,
-      di: free(d.sensors.filter((s: any) => s.driver === drv).map((s: any) => s.di)), role: need.sensor!.role, nc: false, debounce_ms: 20, pos_mm: null })
-  })
+  if (!need || missingTypeIo(p).length === 0) return null
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-xl bg-amber-500/10 px-4 py-3 text-sm text-amber-200 ring-1 ring-inset ring-amber-500/30">
       <Icon name="alert" size={18} />
@@ -325,7 +310,7 @@ function TypeIo({ p, up }: { p: Profile; up: (fn: (d: Profile) => void) => void 
         <div className="font-semibold">{t('타입')} {p.module.type}: {t('필요한 I/O가 빠져 있습니다')}</div>
         <div className="text-amber-200/75">{t(need.note)}</div>
       </div>
-      <button className="btn btn-sm btn-warn" onClick={add}><Icon name="plus" size={15} />{t('필요 I/O 추가')}</button>
+      <button className="btn btn-sm btn-warn" onClick={() => up(addTypeIo)}><Icon name="plus" size={15} />{t('필요 I/O 추가')}</button>
     </div>
   )
 }

@@ -52,10 +52,15 @@ const EN: Record<string, string> = {
   '분기 라인': 'Branch', '경로': 'Route',
   '분기 암 출력(diverter)과 분기 위치 센서(divert)가 있어야 물품별로 직진/분기를 제어합니다.': 'A diverter output and a divert-point sensor are needed to route each item straight or to the branch.',
   '트레이 틸트 출력(diverter)과 틸트 위치 센서(divert)가 있어야 물품별로 배출을 제어합니다.': 'A tilt output (diverter) and a tilt-point sensor (divert) are needed to discharge items individually.',
-  '리프트 상승/하강 출력(lift)이 필요합니다. 수동조작에서 동작시킬 수 있습니다.': 'A lift output is needed; operate it from Manual.',
+  // lift
+  '리프트 출력(lift)이 없습니다': 'No lift output', '리프트 출력 추가': 'Add lift output', '상승': 'Up', '하강': 'Down',
+  '정지(대기) 상태에서 추가하세요': 'Stop the conveyor (idle) first',
+  '운전 중에는 리프트를 움직일 수 없습니다. 정지 후 조작하세요.': 'The lift cannot move while running. Stop first.',
+  '리프트 상승/하강 출력(lift)이 있어야 대시보드에서 리프트를 올리고 내릴 수 있습니다.': 'A lift output is needed to raise and lower the lift from the dashboard.',
+  '리프트 출력 없음': 'No lift output', '▲ 리프트 상승': '▲ Lift up', '▼ 리프트 하강': '▼ Lift down',
   // redesign
   '운전 제어': 'Operation', '입출력': 'I/O', '시뮬레이션': 'Simulation', '물품 투입': 'Inject item',
-  '변경됨': 'Modified', '추가': 'Add', '수동 모드 — 조그와 출력을 직접 조작합니다.': 'Manual mode — jog the motor and drive outputs directly.',
+  '변경됨': 'Modified', '변경 취소': 'Discard changes', '저장하지 않은 변경사항이 있습니다. "저장 & 적용"을 눌러야 컨트롤러와 대시보드(3D 포함)에 반영됩니다.': 'Unsaved changes. Press "Save & apply" to apply them to the controller and the dashboard (incl. 3D).', '추가': 'Add', '수동 모드 — 조그와 출력을 직접 조작합니다.': 'Manual mode — jog the motor and drive outputs directly.',
   '역방향': 'Reverse', '정방향': 'Forward', '누르는 동안': 'hold to run', '시뮬레이션: 강제 입력': 'Simulation: force input',
   '전체 운전': 'Start all', '전체 정지': 'Stop all',
   // manual

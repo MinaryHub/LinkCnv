@@ -57,6 +57,7 @@ export const api = {
   control: (a: 'start' | 'stop' | 'reset' | 'manual' | 'auto' | 'release') => req('POST', `/api/control/${a}`),
   jog: (b: { motor?: string; direction: string; speed_pct: number; run: boolean }) => req('POST', '/api/control/jog', b),
   recipe: (name: string) => req('POST', '/api/control/recipe', { name }),
+  lift: (up: boolean) => req('POST', '/api/control/lift', { up }),
   route: (divert: boolean | null) => req('POST', '/api/control/route', { divert }),
   setDo: (name: string, value: boolean) => req('POST', `/api/io/do/${name}`, { value }),
   ack: (code: string) => req('POST', `/api/alarms/${code}/ack`),
