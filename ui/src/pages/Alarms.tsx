@@ -4,6 +4,7 @@ import { api } from '../api'
 import { Card, Empty, fmtTs, PageHeader, Segmented, useAction } from '../components'
 import { Icon } from '../icons'
 import { useT } from '../i18n'
+import { useCan } from '../auth'
 import type { WsEvent } from '../useStatus'
 
 const sev: Record<string, string> = { info: 'bg-sky-700', warning: 'bg-amber-600 text-black', error: 'bg-red-700', critical: 'bg-red-800 animate-pulse' }
@@ -11,6 +12,7 @@ const sevBorder: Record<string, string> = { info: 'border-l-sky-500', warning: '
 const kindTone: Record<string, string> = { alarm: 'bg-red-500/15 text-red-300', alarm_clear: 'bg-emerald-500/15 text-emerald-300', state: 'bg-sky-500/15 text-sky-300', command: 'bg-violet-500/15 text-violet-300' }
 
 export default function Alarms({ snap, live }: { snap: Snapshot; live: WsEvent[] }) {
+  const can = useCan()
   const t = useT()
   const { run } = useAction()
   const [events, setEvents] = useState<{ id: number; ts: number; kind: string; data: any }[]>([])
@@ -26,7 +28,7 @@ export default function Alarms({ snap, live }: { snap: Snapshot; live: WsEvent[]
      <PageHeader icon="bell" title={t('알람/이벤트')} sub={`${t('활성 알람')} ${snap.alarms.length}`} />
      <div className="grid items-start gap-4 lg:grid-cols-5">
       <Card className="lg:col-span-2" title={t('활성 알람')} icon="alert"
-        actions={snap.alarms.length > 0 && <button className="btn btn-sm btn-warn" onClick={() => run(() => api.control('reset'))}><Icon name="reset" size={15} />{t('전체 리셋')}</button>}>
+        actions={snap.alarms.length > 0 && can('run') && <button className="btn btn-sm btn-warn" onClick={() => run(() => api.control('reset'))}><Icon name="reset" size={15} />{t('전체 리셋')}</button>}>
         {snap.alarms.length === 0 ? <Empty>{t('알람 없음')}</Empty> : (
           <ul className="space-y-2">
             {snap.alarms.map((a) => (
@@ -34,7 +36,7 @@ export default function Alarms({ snap, live }: { snap: Snapshot; live: WsEvent[]
                 <div className="flex items-center gap-2">
                   <span className={`rounded px-2 py-0.5 text-xs font-bold text-white ${sev[a.severity]}`}>{a.severity}</span>
                   <span className="font-mono text-sm">{a.code}</span>
-                  {!a.acked && <button className="btn btn-sm btn-quiet ml-auto" onClick={() => run(() => api.ack(a.code))}><Icon name="check" size={14} />{t('확인')}</button>}
+                  {!a.acked && can('run') && <button className="btn btn-sm btn-quiet ml-auto" onClick={() => run(() => api.ack(a.code))}><Icon name="check" size={14} />{t('확인')}</button>}
                 </div>
                 <div className="mt-1 text-sm">{a.message}</div>
                 <div className="text-xs text-zinc-500">{fmtTs(a.ts)}</div>

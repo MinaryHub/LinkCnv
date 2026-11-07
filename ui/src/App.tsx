@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { lazy, Suspense } from 'react'
 import { NavLink, Route, Routes, useNavigate } from 'react-router-dom'
 import { api, type Snapshot } from './api'
-import { LoginDialog, useAuth } from './auth'
+import { Guard, ROLE_LABEL, useAuth, useCan } from './auth'
+import type { Perm } from './auth'
 import { StateBadge, useAction } from './components'
 import { useI18n } from './i18n'
 import { Icon, type IconName } from './icons'
@@ -14,19 +15,26 @@ import Ota from './pages/Ota'
 import ProfilePage from './pages/Profile'
 import { useStatus } from './useStatus'
 
-const nav: { to: string; label: string; icon: IconName }[] = [
-  { to: '/', label: '대시보드', icon: 'dashboard' },
-  { to: '/manual', label: '수동조작', icon: 'manual' },
-  { to: '/profile', label: '프로파일', icon: 'profile' },
-  { to: '/diag', label: '진단', icon: 'diag' },
-  { to: '/line', label: '라인', icon: 'line' },
-  { to: '/alarms', label: '알람/이벤트', icon: 'bell' },
-  { to: '/ota', label: '업데이트', icon: 'update' },
+// 3D view + editor pulls in three.js: load it only when the tab is opened
+const Sim3D = lazy(() => import('./pages/Sim3D'))
+
+// perm: permission needed to see the tab (developer-only tabs are hidden for operators)
+const NAV: { to: string; label: string; icon: IconName; perm: Perm }[] = [
+  { to: '/', label: '대시보드', icon: 'dashboard', perm: 'view' },
+  { to: '/sim', label: '3D 뷰', icon: 'cube', perm: 'view' },
+  { to: '/manual', label: '수동조작', icon: 'manual', perm: 'view' },
+  { to: '/profile', label: '프로파일', icon: 'profile', perm: 'config' },
+  { to: '/diag', label: '진단', icon: 'diag', perm: 'view' },
+  { to: '/line', label: '라인', icon: 'line', perm: 'view' },
+  { to: '/alarms', label: '알람/이벤트', icon: 'bell', perm: 'view' },
+  { to: '/ota', label: '업데이트', icon: 'update', perm: 'ota' },
 ]
 
 export default function App() {
   const { snap, connected, events } = useStatus()
   const { t } = useI18n()
+  const can = useCan()
+  const nav = NAV.filter((n) => can(n.perm))
   const alarmCount = snap?.alarms.length ?? 0
 
   return (
@@ -69,17 +77,18 @@ export default function App() {
           ) : (
             <Routes>
               <Route path="/" element={<Dashboard snap={snap} />} />
+              <Route path="/sim" element={<Suspense fallback={<div className="text-zinc-500">3D…</div>}><Sim3D snap={snap} /></Suspense>} />
               <Route path="/manual" element={<Manual snap={snap} />} />
-              <Route path="/profile" element={<ProfilePage snap={snap} />} />
+              <Route path="/profile" element={<Guard perm="config"><ProfilePage snap={snap} /></Guard>} />
               <Route path="/diag" element={<Diagnostics snap={snap} />} />
               <Route path="/line" element={<Line />} />
               <Route path="/alarms" element={<Alarms snap={snap} live={events} />} />
-              <Route path="/ota" element={<Ota />} />
+              <Route path="/ota" element={<Guard perm="ota"><Ota /></Guard>} />
             </Routes>
           )}
         </main>
         {/* bottom tabs (mobile) */}
-        <nav className="grid grid-cols-7 border-t border-zinc-800 bg-zinc-950 md:hidden">
+        <nav className="grid border-t border-zinc-800 bg-zinc-950 md:hidden" style={{ gridTemplateColumns: `repeat(${nav.length}, minmax(0, 1fr))` }}>
           {nav.map((n) => (
             <NavLink key={n.to} to={n.to} end={n.to === '/'}
               className={({ isActive }) => `relative flex flex-col items-center gap-0.5 py-2 text-[10px] font-medium ${isActive ? 'text-emerald-400' : 'text-zinc-500'}`}>
@@ -96,8 +105,7 @@ export default function App() {
 
 function TopBar({ snap, connected }: { snap: Snapshot | null; connected: boolean }) {
   const { lang, setLang, t } = useI18n()
-  const { auth, logout } = useAuth()
-  const [login, setLogin] = useState(false)
+  const { auth, logout, login } = useAuth()
   const go = useNavigate()
   const alarms = snap?.alarms.length ?? 0
   return (
@@ -123,13 +131,16 @@ function TopBar({ snap, connected }: { snap: Snapshot | null; connected: boolean
         <button className="flex h-9 items-center gap-1 rounded-lg px-2 text-xs font-medium text-zinc-400 hover:bg-zinc-800" onClick={() => setLang(lang === 'ko' ? 'en' : 'ko')}>
           <Icon name="globe" size={15} />{lang === 'ko' ? 'EN' : '한국어'}
         </button>
-        {snap?.auth_enabled && (
+        {snap?.auth_enabled ? (
           auth.role === 'viewer'
-            ? <button className="btn btn-sm btn-ghost" onClick={() => setLogin(true)}><Icon name="user" size={15} />{t('로그인')}</button>
-            : <button className="btn btn-sm bg-emerald-900/50 text-emerald-300" onClick={logout} title={t('로그아웃')}><Icon name="user" size={15} />{t(auth.role === 'admin' ? '관리자' : '운영자')} ✕</button>
+            ? <button className="btn btn-sm btn-ghost" onClick={login}><Icon name="user" size={15} />{t('로그인')}</button>
+            : <button className={`btn btn-sm ${auth.role === 'developer' ? 'bg-violet-900/50 text-violet-200' : 'bg-emerald-900/50 text-emerald-300'}`} onClick={logout} title={t('로그아웃')}>
+                <Icon name="user" size={15} />{auth.role === 'developer' ? '🛠' : '👷'} {t(ROLE_LABEL[auth.role] ?? auth.role)} ✕
+              </button>
+        ) : snap && (
+          <span className="hidden rounded-lg bg-zinc-800 px-2 py-1 text-[11px] text-zinc-500 sm:inline" title={t('프로파일 → 접근 권한에서 PIN 인증을 켤 수 있습니다')}>{t('인증 꺼짐')} · {t('개발자')}</span>
         )}
       </div>
-      {login && <LoginDialog onClose={() => setLogin(false)} />}
     </header>
   )
 }
@@ -137,6 +148,7 @@ function TopBar({ snap, connected }: { snap: Snapshot | null; connected: boolean
 function AlarmBanner({ snap }: { snap: Snapshot }) {
   const { t } = useI18n()
   const { busy, run } = useAction()
+  const can = useCan()
   const top = [...snap.alarms].sort((a, b) => rank(b.severity) - rank(a.severity))[0]
   const critical = top.severity === 'critical' || top.severity === 'error'
   return (
@@ -145,8 +157,8 @@ function AlarmBanner({ snap }: { snap: Snapshot }) {
       <span className="font-mono text-xs font-bold">{top.code}</span>
       <span className="min-w-0 flex-1 truncate">{top.message}</span>
       {snap.alarms.length > 1 && <span className="text-xs opacity-75">+{snap.alarms.length - 1}</span>}
-      {!top.acked && <button className="btn btn-sm btn-quiet !text-current" disabled={busy} onClick={() => run(() => api.ack(top.code))}>{t('확인')}</button>}
-      <button className="btn btn-sm btn-warn" disabled={busy} onClick={() => run(() => api.control('reset'))}><Icon name="reset" size={15} />{t('리셋')}</button>
+      {!top.acked && can('run') && <button className="btn btn-sm btn-quiet !text-current" disabled={busy} onClick={() => run(() => api.ack(top.code))}>{t('확인')}</button>}
+      {can('run') && <button className="btn btn-sm btn-warn" disabled={busy} onClick={() => run(() => api.control('reset'))}><Icon name="reset" size={15} />{t('리셋')}</button>}
     </div>
   )
 }

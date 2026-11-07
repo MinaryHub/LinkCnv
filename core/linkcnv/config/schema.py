@@ -9,7 +9,7 @@ from __future__ import annotations
 from enum import Enum
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import AliasChoices, BaseModel, Field, field_validator, model_validator
 
 
 class DriverKind(str, Enum):
@@ -42,9 +42,12 @@ class SensorRole(str, Enum):
     generic = "generic"
 
 
+SensorKind = Literal["photo_eye", "reflector", "proximity", "limit_switch", "push_button",
+                     "safety", "thermal", "generic"]
+
 # roles that detect items at a point along the belt (used for positioning / sim physics)
-POSITION_ROLES = {SensorRole.entry, SensorRole.exit, SensorRole.mid, SensorRole.accel, SensorRole.decel,
-                  SensorRole.divert}
+POSITION_ROLES = {SensorRole.entry, SensorRole.exit, SensorRole.mid, SensorRole.accel,
+                  SensorRole.decel, SensorRole.divert}
 
 
 class SensorCfg(BaseModel):
@@ -54,10 +57,11 @@ class SensorCfg(BaseModel):
     role: SensorRole = SensorRole.generic
     nc: bool = Field(False, description="normally-closed: active when input is LOW")
     debounce_ms: int = 20
+    kind: SensorKind | None = Field(None, description="physical sensor type (UI hint / defaults)")
     pos_mm: float | None = Field(
-        None, ge=0,
+        None, ge=0, validation_alias=AliasChoices("pos_mm", "position_mm"),
         description="position along the belt from the entry end (mm). Default: entry 0, "
-                    "exit = length, other point sensors = middle",
+                    "exit = length, other point sensors = middle. Used by 3D view and sim.",
     )
 
 
@@ -76,9 +80,54 @@ class ActuatorCfg(BaseModel):
     )
 
 
+MotorType = Literal["sim", "inverter", "analog", "bldc", "gpio_relay", "gpio_pwm", "mdr", "servo",
+                    "custom"]
+
+AnalogSignal = Literal["0-10V", "2-10V", "0-5V", "1-5V", "4-20mA", "0-20mA"]
+
+
+class AnalogOutCfg(BaseModel):
+    """Analog speed reference to a drive's AI terminal (see hal/analog.py).
+
+    speed 0..100 % maps linearly onto `signal` (e.g. 4-20mA). The physical device
+    produces 0..`device_max` (V or mA) for 0..`raw_max` counts (or 0..100 % PWM duty).
+    """
+    device: Literal["pwm", "mcp4725", "gp8403", "modbus_ao", "sim"] = "pwm"
+    driver: str | None = Field(None, description="driver owning the output (default: motor driver)")
+    channel: int = Field(0, description="GPIO pin (pwm) / DAC channel (gp8403 0|1) / AO register")
+    signal: AnalogSignal = "0-10V"
+    device_max: float = Field(10.0, gt=0, description="device output at full scale, V or mA")
+    raw_max: int = Field(4095, gt=0, description="counts at full scale (DAC / AO register)")
+    unit: int | None = Field(None, description="modbus slave id (default driver io_unit)")
+    i2c_bus: int = 1
+    i2c_addr: int = 0x60
+    min_speed_pct: float = Field(0, ge=0, le=100, description="clamp while running (drive minimum)")
+    invert: bool = False
+
+
+class AnalogInCfg(BaseModel):
+    """Analog feedback from the drive (its AO: output frequency / current / speed)."""
+    quantity: Literal["hz", "current_a", "rpm"] = "hz"
+    device: Literal["mcp3008", "ads1115", "modbus_ai", "sim"] = "modbus_ai"
+    driver: str | None = None
+    channel: int = 0
+    signal: AnalogSignal = "0-10V"
+    device_max: float = Field(10.0, gt=0, description="input level read as ADC full scale, V or mA")
+    raw_max: int = Field(4095, gt=0, description="counts at full scale (modbus AI)")
+    unit: int | None = None
+    i2c_bus: int = 1
+    i2c_addr: int = 0x48
+    value_min: float = Field(0, description="engineering value at signal minimum")
+    value_max: float = Field(60, description="engineering value at signal maximum")
+
+
 class MotorCfg(BaseModel):
     name: str
     driver: str
+    type: MotorType | None = Field(None, description="motor/drive family (see config.presets)")
+    rated_kw: float | None = None
+    gear_ratio: float = Field(1.0, gt=0, description="motor rpm / drive pulley rpm")
+    pulley_dia_mm: float | None = Field(None, gt=0, description="drive pulley / roller diameter")
     addr: int = Field(1, description="slave id (modbus) or channel (gpio)")
     max_rpm: float = 1750
     accel_ms: int = 500
@@ -88,6 +137,9 @@ class MotorCfg(BaseModel):
     run_do: int | None = None
     dir_do: int | None = None
     pwm_ch: int | None = None
+    # Analog speed reference (run/dir via run_do/dir_do on the motor driver) + optional feedback
+    analog: AnalogOutCfg | None = None
+    feedback: list[AnalogInCfg] = Field(default_factory=list)
     # Modbus motor: register map (inverter-vendor specific, injected via profile)
     regs: dict[str, int | float] = Field(
         default_factory=dict,
@@ -99,6 +151,13 @@ class MotorCfg(BaseModel):
     )
     freq_scale: float = Field(100.0, description="register units per Hz (e.g. 100 => 0.01Hz)")
     max_hz: float = 60.0
+
+    def surface_speed_mm_s(self) -> float | None:
+        """Belt/roller surface speed at 100% (max_rpm), or None if geometry unknown."""
+        if not self.pulley_dia_mm:
+            return None
+        import math
+        return self.max_rpm / self.gear_ratio * math.pi * self.pulley_dia_mm / 60.0
 
 
 class Recipe(BaseModel):
@@ -171,11 +230,14 @@ class NorthboundCfg(BaseModel):
 
 
 class AuthCfg(BaseModel):
-    """Role-based access. Disabled by default (open access, e.g. bench setup).
-    PINs are numeric strings shown on the touch panel keypad."""
+    """Role-based access: viewer < operator < developer (see api/auth.py PERMISSIONS).
+
+    Disabled by default (open access = developer, e.g. bench setup). PINs are numeric
+    strings entered on the touch panel keypad. `admin_pin` (older profiles) is accepted
+    as an alias of `developer_pin`."""
     enabled: bool = False
     operator_pin: str = "1234"
-    admin_pin: str = "9999"
+    developer_pin: str = Field("9999", validation_alias=AliasChoices("developer_pin", "admin_pin"))
     token_ttl_min: int = 720
 
 
@@ -228,6 +290,10 @@ class Profile(BaseModel):
             for x in grp:
                 if x.driver not in dnames:
                     raise ValueError(f"{x.name}: unknown driver '{x.driver}'")
+        for m in self.motors:
+            for a in ([m.analog] if m.analog else []) + list(m.feedback):
+                if a.driver is not None and a.driver not in dnames:
+                    raise ValueError(f"{m.name}: analog driver '{a.driver}' unknown")
         if self.active_recipe not in self.recipes:
             raise ValueError(f"active_recipe '{self.active_recipe}' not in recipes")
         for side_name in ("upstream", "downstream"):
@@ -241,7 +307,7 @@ class Profile(BaseModel):
     # convenience -------------------------------------------------------
     def sensor_pos_mm(self, s: SensorCfg) -> float | None:
         """Position of a point sensor along the belt (None for non-positional roles)."""
-        if s.role not in POSITION_ROLES:
+        if s.role not in POSITION_ROLES and not (s.role == SensorRole.generic and s.pos_mm is not None):
             return None
         if s.pos_mm is not None:
             return min(float(s.pos_mm), float(self.module.length_mm))

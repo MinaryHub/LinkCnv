@@ -11,5 +11,6 @@ export default defineConfig({
       '/ws': { target: 'ws://localhost:8080', ws: true },
     },
   },
-  build: { outDir: 'dist', emptyOutDir: true },
+  // three.js lives in the lazily-loaded 3D sim chunk (~530 kB)
+  build: { outDir: 'dist', emptyOutDir: true, chunkSizeWarningLimit: 700 },
 })

@@ -14,6 +14,7 @@ from typing import Any
 
 from ..config.schema import Profile, SensorRole
 from ..hal import Driver, HalError, MotorStatus, build_drivers
+from ..hal import analog as A
 from ..hal.sim import SimDriver
 from ..link import InMemoryBus, LinkManager, MqttBus, PahoBus
 from ..northbound import FleetOta, LineView, ModbusServer, RobotGateway
@@ -56,6 +57,7 @@ class Controller:
         self.motors: dict[str, MotorStatus] = {}
         self._motor_cmd: dict[str, tuple[bool, str, float]] = {}   # last applied (run, dir, pct)
         self._manual_motor: dict[str, tuple[str, float]] = {}
+        self._analog_st: dict[str, MotorStatus] = {}   # motors driven by an analog reference
         self._task: asyncio.Task | None = None
         self._stop = asyncio.Event()
         self.last_loop_ts = time.monotonic()
@@ -260,14 +262,35 @@ class Controller:
             raise RuntimeError("no sim driver in profile")
         s = sims[0]
         op = a.get("op")
+        item_keys = ("size", "length_mm", "width_mm", "height_mm", "weight_kg", "color")
+        item_kw = {k: a[k] for k in item_keys if a.get(k) is not None}
         if op == "inject":
-            item = s.inject_item(a.get("id"))
+            item = s.inject_item(a.get("id"), **item_kw)
             # like a barcode read at entry; keep an id already reserved (robot place / upper level)
             if a.get("id") or self.seq.pending_carrier is None:
                 self.seq.pending_carrier = item["id"]
             if a.get("divert") is not None and self.profile.has_diverter:
                 self.seq.pending_route = bool(a["divert"])
             return item
+        if op == "place":
+            if a.get("pos_mm") is None:
+                raise RuntimeError("place needs pos_mm")
+            try:
+                item = s.place_item(float(a["pos_mm"]), a.get("id"), **item_kw)
+            except ValueError as e:
+                raise RuntimeError(str(e)) from e
+            if a.get("id") and item["pos_mm"] - item["len_mm"] / 2 <= 0:
+                self.seq.pending_carrier = a["id"]   # placed over the entry eye
+            return item
+        if op == "remove":
+            if not s.remove_item(str(a.get("id"))):
+                raise RuntimeError(f"no item {a.get('id')}")
+            return {"ok": True}
+        if op == "clear":
+            return {"removed": s.clear_items()}
+        if op == "auto_feed":
+            s.set_auto_feed(int(a.get("interval_ms") or 0), a.get("size"))
+            return {"auto_feed_ms": s.auto_feed_ms, "size": s.auto_feed_size}
         if op == "force_di":
             s.force_di(int(a["ch"]), a.get("value"))
             return {"forced": s.forced_di}
@@ -401,8 +424,44 @@ class Controller:
     async def _read_motors(self) -> None:
         for m in self.profile.motors:
             drv = self.drivers[m.driver]
-            if drv.connected:
-                self.motors[m.name] = await drv.motor_status(m)
+            if not drv.connected:
+                continue
+            if m.analog is not None and not isinstance(drv, SimDriver):
+                st = self._analog_st.setdefault(m.name, MotorStatus())
+                if not any(f.quantity == "hz" for f in m.feedback):
+                    # no frequency feedback: report the commanded value as an estimate
+                    st.actual_hz = m.max_hz * st.speed_pct / 100 if st.running else 0.0
+                    st.raw["hz_estimated"] = True
+            else:
+                st = await drv.motor_status(m)
+                if m.analog is not None:
+                    ast = self._analog_st.get(m.name, MotorStatus())
+                    st.raw.update({k: v for k, v in ast.raw.items() if k.startswith("ao_")})
+            if m.feedback:
+                await self._read_feedback(m, st)
+            self.motors[m.name] = st
+
+    async def _read_feedback(self, m, st: MotorStatus) -> None:
+        """Analog feedback from the drive's AO terminal (output Hz / current / rpm)."""
+        for fb in m.feedback:
+            d = self.drivers[fb.driver or m.driver]
+            if not d.connected:
+                continue
+            value, wire_break = A.fraction_to_value(fb, await d.read_ai(fb, m))
+            code = f"AI_WIRE_{m.name}_{fb.quantity}"
+            if wire_break:
+                if code not in self.alarms.active:
+                    self.alarms.raise_(code, f"motor {m.name}: {fb.quantity} feedback {fb.signal} "
+                                             "below live zero (wire break?)", "warning")
+                continue
+            self.alarms.clear(code)
+            if fb.quantity == "hz":
+                st.actual_hz = round(value, 2)
+                st.raw.pop("hz_estimated", None)
+            elif fb.quantity == "current_a":
+                st.current_a = round(value, 2)
+            else:
+                st.raw["rpm"] = round(value, 1)
 
     def _role_value(self, role: SensorRole) -> bool | None:
         ss = self.profile.sensors_by_role(role)
@@ -422,11 +481,43 @@ class Controller:
         key = (run, direction, round(pct, 1))
         if self._motor_cmd.get(name) == key:
             return
-        if run and pct > 0:
+        if m.analog is not None:
+            await self._analog_drive(m, drv, run and pct > 0, direction, pct)
+        elif run and pct > 0:
             await drv.motor_run(m, direction, pct)
         else:
             await drv.motor_stop(m)
         self._motor_cmd[name] = key
+
+    async def _analog_drive(self, m, drv: Driver, running: bool, direction: str,
+                            pct: float) -> None:
+        """Drive with run/dir contacts (run_do/dir_do) + analog speed reference (m.analog)."""
+        cfg = m.analog
+        ao_drv = self.drivers[cfg.driver or m.driver]
+        st = self._analog_st.setdefault(m.name, MotorStatus())
+        signal = A.speed_to_signal(cfg, pct, running)
+        frac = A.signal_to_fraction(signal, cfg.device_max)
+        if running:
+            if m.dir_do is not None:
+                if st.running and st.direction != direction and m.run_do is not None:
+                    await drv.write_do(m.run_do, False)      # never flip direction under RUN
+                await drv.write_do(m.dir_do, direction == "rev")
+            await ao_drv.write_ao(cfg, frac)
+            if m.run_do is not None:
+                await drv.write_do(m.run_do, True)
+        else:
+            if m.run_do is not None:
+                await drv.write_do(m.run_do, False)
+            await ao_drv.write_ao(cfg, frac)
+        st.running, st.direction, st.speed_pct = running, direction, (pct if running else 0.0)
+        st.raw.update({"ao_signal": round(signal, 3), "ao_unit": A.unit_of(cfg.signal),
+                       "ao_fraction": round(frac, 4)})
+        if isinstance(drv, SimDriver):                        # keep the physics model moving
+            if running:
+                await drv.motor_run(m, direction, pct)
+            else:
+                await drv.motor_stop(m)
+            drv.motors[m.name].raw.update({k: v for k, v in st.raw.items() if k.startswith("ao_")})
 
     async def _all_motors_stop(self) -> None:
         for m in self.profile.motors:
@@ -450,6 +541,8 @@ class Controller:
                 pass
         self._motor_cmd.clear()
         self.outputs.clear()
+        for st in self._analog_st.values():
+            st.running, st.speed_pct = False, 0.0
 
     def _fault(self, code: str, msg: str) -> None:  # noqa: D401
         if code not in self.alarms.active:
@@ -465,8 +558,10 @@ class Controller:
             "state": self.sm.state,
             "recipe": p.active_recipe,
             "recipe_cfg": p.recipe.model_dump(),
-            "sensors": [{"name": s.name, "role": s.role, "value": self.sensors.get(s.name),
-                         "pos_mm": p.sensor_pos_mm(s)} for s in p.sensors],
+            "sensors": [{"name": s.name, "role": s.role, "kind": s.kind, "di": s.di,
+                         "driver": s.driver, "pos_mm": p.sensor_pos_mm(s),
+                         "value": self.sensors.get(s.name)}
+                        for s in p.sensors],
             "zone": self.seq.zone,
             "divert": {
                 "enabled": p.has_diverter,
@@ -479,7 +574,8 @@ class Controller:
             },
             "outputs": [{"name": a.name, "kind": a.kind, "value": self.outputs.get(a.name, False)}
                         for a in p.actuators],
-            "motors": [{"name": m.name, **self.motors.get(m.name, MotorStatus()).__dict__}
+            "motors": [{"name": m.name, "type": m.type, "surface_mm_s": m.surface_speed_mm_s(),
+                        **self.motors.get(m.name, MotorStatus()).__dict__}
                        for m in p.motors],
             "alarms": self.alarms.snapshot(),
             "counts": self.seq.counts,

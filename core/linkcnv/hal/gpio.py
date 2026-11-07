@@ -8,11 +8,12 @@ from __future__ import annotations
 
 import asyncio
 
-from ..config.schema import MotorCfg
+from ..config.schema import AnalogInCfg, AnalogOutCfg, MotorCfg
+from . import analog as A
 from .base import Driver, HalError, MotorStatus
 
 try:  # pragma: no cover - hardware only
-    from gpiozero import DigitalInputDevice, DigitalOutputDevice, PWMOutputDevice
+    from gpiozero import MCP3008, DigitalInputDevice, DigitalOutputDevice, PWMOutputDevice
     _HAVE_GPIO = True
 except Exception:  # noqa: BLE001
     _HAVE_GPIO = False
@@ -27,6 +28,8 @@ class GpioDriver(Driver):
         self._out: dict[int, object] = {}
         self._pwm: dict[int, object] = {}
         self._motors: dict[str, MotorStatus] = {}
+        self._adc: dict[tuple[int, int], object] = {}
+        self._ao: dict[tuple, AnalogOutCfg] = {}     # outputs written, zeroed by all_off()
         self.pull_up = bool(params.get("pull_up", True))
         self.active_high = bool(params.get("active_high", True))
         self.pwm_hz = int(params.get("pwm_hz", 1000))
@@ -38,7 +41,8 @@ class GpioDriver(Driver):
 
     async def close(self) -> None:
         await self.all_off()
-        for d in list(self._in.values()) + list(self._out.values()) + list(self._pwm.values()):
+        for d in (list(self._in.values()) + list(self._out.values()) + list(self._pwm.values())
+                  + list(self._adc.values())):
             try:
                 d.close()  # type: ignore[attr-defined]
             except Exception:  # noqa: BLE001
@@ -98,7 +102,47 @@ class GpioDriver(Driver):
     async def motor_status(self, m: MotorCfg) -> MotorStatus:
         return self._motors.setdefault(m.name, MotorStatus())
 
+    # ---- analog --------------------------------------------------------
+    async def write_ao(self, cfg: AnalogOutCfg, fraction: float) -> None:
+        self._ao[(cfg.device, cfg.channel, cfg.i2c_bus, cfg.i2c_addr)] = cfg
+        try:
+            if cfg.device == "pwm":
+                self._pwmout(cfg.channel).value = max(0.0, min(1.0, fraction))
+            elif cfg.device == "mcp4725":
+                await asyncio.to_thread(A.mcp4725_write, cfg.i2c_bus, cfg.i2c_addr,
+                                        A.fraction_to_raw(fraction, 4095))
+            elif cfg.device == "gp8403":
+                await asyncio.to_thread(A.gp8403_write, cfg.i2c_bus, cfg.i2c_addr, cfg.channel,
+                                        A.fraction_to_raw(fraction, 4095), cfg.device_max > 5)
+            else:
+                await super().write_ao(cfg, fraction)
+        except HalError:
+            raise
+        except Exception as e:  # noqa: BLE001 - I2C/OS errors -> HAL fault handling
+            raise HalError(f"{self.name}: analog out {cfg.device}: {e}") from e
+
+    async def read_ai(self, cfg: AnalogInCfg, motor: MotorCfg | None = None) -> float:
+        try:
+            if cfg.device == "mcp3008":
+                key = (cfg.channel, cfg.unit or 0)
+                if key not in self._adc:
+                    self._adc[key] = MCP3008(channel=cfg.channel, device=cfg.unit or 0)
+                return float(self._adc[key].value)  # type: ignore[attr-defined]
+            if cfg.device == "ads1115":
+                return await asyncio.to_thread(A.ads1115_read, cfg.i2c_bus, cfg.i2c_addr,
+                                               cfg.channel)
+        except Exception as e:  # noqa: BLE001
+            raise HalError(f"{self.name}: analog in {cfg.device}: {e}") from e
+        return await super().read_ai(cfg, motor)
+
     async def all_off(self) -> None:
+        for cfg in list(self._ao.values()):
+            if cfg.device == "pwm":
+                continue  # covered below
+            try:
+                await self.write_ao(cfg, 0.0)
+            except Exception:  # noqa: BLE001
+                pass
         for d in self._out.values():
             try:
                 d.value = 0  # type: ignore[attr-defined]

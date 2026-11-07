@@ -8,6 +8,7 @@ drivers:
 motors:
   - name: main
     driver: can
+    type: servo
     addr: 3                       # CANopen node id
     max_rpm: 3000
     max_hz: 50

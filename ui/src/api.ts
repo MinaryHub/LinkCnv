@@ -1,13 +1,13 @@
 export type Snapshot = {
-  module: { id: string; name: string; type: string; length_mm: number; width_mm?: number }
+  module: { id: string; name: string; type: string; length_mm: number; width_mm: number }
   state: 'init' | 'idle' | 'running' | 'jam' | 'fault' | 'manual' | 'estop'
   recipe: string
   recipe_cfg: Record<string, unknown>
-  sensors: { name: string; role: string; value: boolean | null; pos_mm?: number | null }[]
+  sensors: { name: string; role: string; kind?: string | null; di?: number; driver?: string; pos_mm?: number | null; value: boolean | null }[]
   zone?: 'normal' | 'accel' | 'decel'
   divert?: { enabled: boolean; has_sensor: boolean; pos_mm: number; mode: string; pending: boolean | null; active: boolean; last: string | null }
   outputs: { name: string; kind: string; value: boolean }[]
-  motors: { name: string; running: boolean; direction: string; speed_pct: number; actual_hz: number; current_a: number; fault: boolean; fault_code: number }[]
+  motors: { name: string; type: string | null; surface_mm_s: number | null; running: boolean; direction: string; speed_pct: number; actual_hz: number; current_a: number; fault: boolean; fault_code: number; raw: Record<string, any> }[]
   alarms: Alarm[]
   counts: { in: number; out: number; jams: number; divert?: number }
   items_in_transit: number
@@ -30,11 +30,29 @@ export type Snapshot = {
   carriers: string[]
   routes?: boolean[]
   exit_carrier: string | null
-  sim: { items: { id: string; pos_mm: number; branch_mm?: number | null }[]; length_mm: number; released: number; diverted?: number; branch_len_mm?: number; forced_di: Record<string, boolean> } | null
+  sim: SimSnap | null
   ts: number
 }
 export type Alarm = { code: string; message: string; severity: string; ts: number; active: boolean; acked: boolean }
 export type Profile = Record<string, any>
+export type SimItem = { id: string; pos_mm: number; len_mm: number; width_mm: number; height_mm: number; weight_kg: number; color: string; branch_mm?: number | null }
+export type ItemSize = { len_mm: number; width_mm: number; height_mm: number; weight_kg: number; color: string }
+export type SimSnap = {
+  items: SimItem[]; length_mm: number; mm_per_s: number; released: number; diverted?: number; branch_len_mm?: number; forced_di: Record<string, boolean>
+  stopper: boolean; auto_feed_ms: number; auto_feed_size: string; sizes: Record<string, ItemSize>
+}
+export type LintIssue = { level: 'error' | 'warning' | 'info'; path: string; msg: string }
+export type SensorRoleMeta = { id: string; label: string; label_en: string; desc: string; kind: string; nc: boolean; debounce_ms: number; position: 'start' | 'end' | 'middle' | 'divert' | null; required: boolean }
+export type MotorTypeMeta = {
+  id: string; label: string; label_en: string; desc: string; drivers: string[]; fields: string[]; reg_keys: string[]
+  defaults: Record<string, any>; vendors: { id: string; label: string; values: Record<string, any> }[]
+}
+export type AnalogDeviceMeta = { id: string; label: string; drivers: string[]; defaults: Record<string, any>; hint: string }
+export type Presets = {
+  sensor_roles: SensorRoleMeta[]; sensor_kinds: { id: string; label: string; label_en: string }[]
+  sensor_sets: Record<string, { name: string; role: string }[]>; motor_types: MotorTypeMeta[]
+  analog: { out_devices: AnalogDeviceMeta[]; in_devices: AnalogDeviceMeta[]; signals: string[] }
+}
 
 let _token: string | null = null
 export function setToken(t: string | null) { _token = t }
@@ -67,9 +85,11 @@ export const api = {
   validate: (p: Profile) => req('POST', '/api/config/profile/validate', p),
   templates: () => req<{ file: string; id?: string; name?: string; type?: string; error?: string }[]>('GET', '/api/config/profiles'),
   template: (file: string) => req<Profile>('GET', `/api/config/profiles/${file}`),
+  presets: () => req<Presets>('GET', '/api/config/presets'),
+  lint: (p: Profile) => req<{ ok: boolean; issues: LintIssue[] }>('POST', '/api/config/profile/lint', p),
   sim: (b: Record<string, unknown>) => req('POST', '/api/sim', b),
   login: (pin: string) => req<{ token: string; role: string }>('POST', '/api/auth/login', { pin }),
-  me: () => req<{ role: string; enabled: boolean }>('GET', '/api/auth/me'),
+  me: () => req<{ role: string; enabled: boolean; perms: string[] }>('GET', '/api/auth/me'),
   metrics: (motor: string, minutes = 30) => req<MetricsResp>('GET', `/api/metrics/${motor}?minutes=${minutes}`),
   line: () => req<LineSnap>('GET', '/api/line'),
   lineCmd: (action: string, targets?: string[]) => req('POST', `/api/line/${action}`, { targets }),

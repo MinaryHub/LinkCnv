@@ -4,14 +4,14 @@ module: { id: CNV-01, name: Belt Conveyor (sim), type: belt, length_mm: 1500, wi
 drivers:
   - { name: sim, kind: sim, params: { mm_per_s: 600 } }
 motors:
-  - { name: main, driver: sim, addr: 1, max_rpm: 1750, max_hz: 60 }
+  - { name: main, driver: sim, type: sim, addr: 1, max_rpm: 1750, max_hz: 60, gear_ratio: 15, pulley_dia_mm: 100 }   # ≈ 600 mm/s @100%
 actuators:
   - { name: stopper, driver: sim, do: 5, kind: stopper }
   - { name: lamp_run, driver: sim, do: 6, kind: lamp }
 sensors:
-  - { name: in_pe,  driver: sim, di: 17, role: entry }
-  - { name: out_pe, driver: sim, di: 27, role: exit }
-  - { name: estop,  driver: sim, di: 22, role: estop, nc: true }
+  - { name: in_pe,  driver: sim, di: 17, role: entry, kind: photo_eye }
+  - { name: out_pe, driver: sim, di: 27, role: exit, kind: photo_eye }
+  - { name: estop,  driver: sim, di: 22, role: estop, nc: true, kind: safety }
 recipes:
   default: { speed_pct: 60, direction: fwd, jam_timeout_ms: 8000 }
   slow:    { speed_pct: 30, direction: fwd, jam_timeout_ms: 15000 }

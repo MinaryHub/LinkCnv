@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import type { Snapshot } from '../api'
 import { api } from '../api'
 import { Card, Dot, ErrorBar, Segmented, Stat, stateLabel, stateTone, useAction } from '../components'
 import Conveyor3D from '../Conveyor3D'
+import { Perm, useCan } from '../auth'
 import { useT } from '../i18n'
 import { Icon } from '../icons'
 import { HelpLabel, TipBody, useHelp, useTip } from '../tooltip'
@@ -11,6 +13,7 @@ import { DIVERT_MODE, TYPE_IO, addTypeIo } from '../typeIo'
 export default function Dashboard({ snap }: { snap: Snapshot }) {
   const t = useT()
   const { run } = useAction()
+  const can = useCan()
   const estopped = snap.state === 'estop'
   const routedType = snap.module.type === 'diverter' || snap.module.type === 'tilt'
   const dv = routedType && snap.divert?.enabled ? snap.divert : null
@@ -18,7 +21,9 @@ export default function Dashboard({ snap }: { snap: Snapshot }) {
     <div className="mx-auto grid max-w-[1600px] gap-4 xl:grid-cols-12">
       {/* conveyor */}
       <Card className="flex flex-col xl:col-span-8" bodyClass="flex flex-1 flex-col" title={t('컨베이어')} icon="cube"
-        actions={snap.sim && (<>
+        actions={<>
+          <Link to="/sim" className="btn btn-sm btn-quiet"><Icon name="cube" size={15} />{t('3D 뷰')}</Link>
+          {snap.sim && can('sim') && (<>
           <span className="sub hidden sm:inline">{t('시뮬레이션')}</span>
           <button className="btn btn-sm btn-ghost" title={dv ? t('레시피의 분기 모드대로 경로 결정') : undefined} onClick={() => run(() => api.sim({ op: 'inject' }))}><Icon name="plus" size={15} />{t('물품 투입')}</button>
           {dv && <button className="btn btn-sm btn-ghost" title={t('이 물품은 분기 라인으로 보냄')} onClick={() => run(() => api.sim({ op: 'inject', divert: true }))}><Icon name="split" size={15} />{t('분기 투입')}</button>}
@@ -26,7 +31,8 @@ export default function Dashboard({ snap }: { snap: Snapshot }) {
           <button className={`btn btn-sm ${estopped ? 'btn-ghost' : 'btn-danger'}`} onClick={() => run(() => api.sim({ op: 'estop', pressed: !estopped }))}>
             {t(estopped ? 'E-Stop 해제' : 'E-Stop 누름')}
           </button>
-        </>)}>
+          </>)}
+        </>}>
         <Conveyor3D snap={snap} className="h-[280px] sm:h-[340px] xl:h-auto xl:min-h-[340px] xl:flex-1" />
         <div className={`mt-3 grid grid-cols-2 gap-2 ${dv ? 'sm:grid-cols-5' : 'sm:grid-cols-4'}`}>
           <Stat h="입고" k={t('입고')} v={snap.counts.in} />
@@ -66,12 +72,12 @@ function ControlCard({ snap }: { snap: Snapshot }) {
         <div className="text-3xl font-bold tracking-tight">{t(stateLabel[s] ?? s)}</div>
       </div>
       <ErrorBar err={err} />
-      <div className="mt-2 grid grid-cols-2 gap-2">
+      <Perm perm="run" className="mt-2 grid grid-cols-2 gap-2">
         <button className="btn btn-lg btn-primary" disabled={busy || s !== 'idle'} onClick={() => run(() => api.control('start'))}><Icon name="play" size={20} />{t('운전')}</button>
         <button className="btn btn-lg btn-ghost" disabled={busy || s !== 'running'} onClick={() => run(() => api.control('stop'))}><Icon name="stop" size={20} />{t('정지')}</button>
         <button className="btn btn-lg btn-warn" disabled={busy || !['jam', 'fault', 'estop', 'init', 'idle'].includes(s)} title={t('알람 해제 + 컨베이어 위 물품 모두 제거')} onClick={() => run(() => api.control('reset'))}><Icon name="reset" size={20} />{t('리셋')}</button>
         <button className="btn btn-lg btn-ghost" disabled={busy || s !== 'running'} onClick={() => run(() => api.control('release'))}><Icon name="release" size={20} />{t('방출')}</button>
-      </div>
+      </Perm>
     </Card>
   )
 }
@@ -88,7 +94,7 @@ function RecipeCard({ snap }: { snap: Snapshot }) {
   )
   return (
     <Card title={t('레시피')} icon="recipe" className="flex-1">
-      <Segmented value={snap.recipe} options={names.map((n) => ({ v: n, label: n }))} onChange={(n) => !busy && n !== snap.recipe && run(() => api.recipe(n))} />
+      <Perm perm="run"><Segmented value={snap.recipe} options={names.map((n) => ({ v: n, label: n }))} onChange={(n) => !busy && n !== snap.recipe && run(() => api.recipe(n))} /></Perm>
       {err && <div className="mt-2"><ErrorBar err={err} /></div>}
       <div className="mt-3">
         {row('속도', `${r.speed_pct}%`)}
@@ -171,9 +177,9 @@ function DivertCard({ snap }: { snap: Snapshot }) {
           <div className="kv border-b border-zinc-800/60"><span className="text-zinc-400">{t('최근 분기')}</span><span>{d!.last ?? '—'}</span></div>
           <div className="mt-3">
             <HelpLabel k="next.route" className="label mb-1.5 block">{t('다음 투입 물품 경로')}</HelpLabel>
-            <Segmented value={pending} size="sm" options={[
+            <Perm perm="run"><Segmented value={pending} size="sm" options={[
               { v: 'auto', label: t('레시피대로') }, { v: 'str', label: t('직진') }, { v: 'div', label: t('분기') },
-            ]} onChange={(v) => !busy && run(() => api.route(v === 'auto' ? null : v === 'div'))} />
+            ]} onChange={(v) => !busy && run(() => api.route(v === 'auto' ? null : v === 'div'))} /></Perm>
           </div>
           {queue.length > 0 && (
             <div className="mt-3 flex flex-wrap gap-1.5">
@@ -248,6 +254,9 @@ function MotorCard({ snap }: { snap: Snapshot }) {
               <Stat h="출력" k={t('출력')} v={m.actual_hz.toFixed(1)} unit="Hz" />
               <Stat h="전류" k={t('전류')} v={m.current_a.toFixed(1)} unit="A" />
             </div>
+            {m.raw?.ao_signal != null && (
+              <div className="mt-1 text-xs text-zinc-400">{t('아날로그 지령')} <span className="tabular-nums text-emerald-300">{Number(m.raw.ao_signal).toFixed(2)}{m.raw.ao_unit}</span>{m.raw.hz_estimated ? <span className="text-zinc-500"> · Hz {t('추정')}</span> : null}</div>
+            )}
           </div>
         ))}
       </div>
@@ -259,6 +268,7 @@ function MotorCard({ snap }: { snap: Snapshot }) {
 function RobotPanel({ snap }: { snap: Snapshot }) {
   const t = useT()
   const { run } = useAction()
+  const can = useCan()
   const r = snap.robot!
   return (
     <Card className="xl:col-span-12" title={t('로봇 연계')} icon="robot"
@@ -270,7 +280,7 @@ function RobotPanel({ snap }: { snap: Snapshot }) {
           </span>
         ) : <span className="sub">{t('대기 중')}</span>}
         <span className="flex items-center gap-1.5 text-sm"><Dot on={r.place_ready} /> {t('플레이스 가능')}</span>
-        {r.task && <button className="btn btn-sm btn-ghost ml-auto" onClick={() => run(() => api.robotDone())}>{t('픽 완료 처리')}</button>}
+        {r.task && can('robot') && <button className="btn btn-sm btn-ghost ml-auto" onClick={() => run(() => api.robotDone())}>{t('픽 완료 처리')}</button>}
       </div>
     </Card>
   )

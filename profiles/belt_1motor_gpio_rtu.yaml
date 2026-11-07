@@ -8,6 +8,7 @@ drivers:
 motors:
   - name: main
     driver: rs485
+    type: inverter
     addr: 1
     max_hz: 60
     freq_scale: 100          # 0.01 Hz units

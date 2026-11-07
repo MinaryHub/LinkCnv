@@ -3,9 +3,11 @@ import type { Snapshot } from '../api'
 import { api } from '../api'
 import { Card, Dot, ErrorBar, PageHeader, Stat, Switch, useAction } from '../components'
 import { useT } from '../i18n'
+import { Perm, useCan } from '../auth'
 import { Icon } from '../icons'
 
 export default function Manual({ snap }: { snap: Snapshot }) {
+  const can = useCan()
   const t = useT()
   const { busy, err, run } = useAction()
   const [speed, setSpeed] = useState(30)
@@ -23,6 +25,7 @@ export default function Manual({ snap }: { snap: Snapshot }) {
 
   return (
     <div className="mx-auto max-w-6xl">
+     <Perm perm="manual" className="contents-fieldset">
       <PageHeader icon="manual" title={t('수동 조작')}
         sub={manual ? t('수동 모드 — 조그와 출력을 직접 조작합니다.') : t('수동 조작은 대기(idle) 상태에서 "수동 진입" 후 가능합니다.')}
         actions={manual
@@ -70,14 +73,14 @@ export default function Manual({ snap }: { snap: Snapshot }) {
               {snap.outputs.length === 0 && <li className="sub py-2">{t('액추에이터 없음')}</li>}
             </ul>
           </Card>
-          <Card title={t('센서 (DI)')} icon="io" actions={snap.sim && <span className="sub">{t('시뮬레이션: 강제 입력')}</span>}>
+          <Card title={t('센서 (DI)')} icon="io" actions={snap.sim && can('sim') && <span className="sub">{t('시뮬레이션: 강제 입력')}</span>}>
             <ul className="divide-y divide-zinc-800/70">
               {snap.sensors.map((s) => {
                 const forced = snap.sim?.forced_di?.[String(chMap[s.name])]
                 return (
                   <li key={s.name} className="flex items-center justify-between gap-2 py-1.5 text-sm">
                     <span className="flex min-w-0 items-center gap-2.5"><Dot on={s.value} color={s.role === 'estop' ? 'red' : 'emerald'} /><span className="truncate">{s.name}</span><span className="chip">{s.role}</span></span>
-                    {snap.sim && chMap[s.name] != null && (
+                    {snap.sim && can('sim') && chMap[s.name] != null && (
                       <div className="flex shrink-0 gap-1">
                         <button className={`btn btn-sm ${forced === true ? 'btn-warn' : 'btn-ghost'}`} onClick={() => run(() => api.sim({ op: 'force_di', ch: chMap[s.name], value: true }))}>{t('강제 ON')}</button>
                         <button className="btn btn-sm btn-quiet" disabled={forced == null} onClick={() => run(() => api.sim({ op: 'force_di', ch: chMap[s.name] }))}>{t('해제')}</button>
@@ -90,6 +93,7 @@ export default function Manual({ snap }: { snap: Snapshot }) {
           </Card>
         </div>
       </div>
+     </Perm>
     </div>
   )
 }

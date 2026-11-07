@@ -6,10 +6,9 @@ import { Icon, type IconName } from '../icons'
 import { DIVERT_MODE, TYPE_IO, addTypeIo, divertPos, missingTypeIo } from '../typeIo'
 import { useT } from '../i18n'
 import { TipBody, useHelp, useTip } from '../tooltip'
+import { AuthSection, LintPanel, MotorSection, SensorSection, usePresets } from './setup'
 
-const DRIVER_KINDS = ['sim', 'gpio', 'modbus_rtu', 'modbus_tcp']
-const ROLES = ['entry', 'exit', 'mid', 'accel', 'decel', 'divert', 'estop', 'overload', 'home', 'generic']
-const POINT_ROLES = ['entry', 'exit', 'mid', 'accel', 'decel', 'divert']
+const DRIVER_KINDS = ['sim', 'gpio', 'modbus_rtu', 'modbus_tcp', 'canopen', 'ethercat']
 const DIVERT_MODES = ['off', 'all', 'alternate', 'pattern', 'command']
 const ACT_KINDS = ['stopper', 'lift', 'diverter', 'lamp', 'generic']
 const TYPES = ['belt', 'roller', 'chain', 'tilt', 'diverter', 'lift', 'custom']
@@ -26,6 +25,7 @@ export default function ProfilePage({ snap }: { snap: Snapshot }) {
   const [saved, setSaved] = useState(false)
   const [orig, setOrig] = useState(() => draft?.orig ?? '')
   const { busy, err, run } = useAction()
+  const presets = usePresets()
 
   const load = () => api.profile().then((x) => { draft = null; setP(x); setOrig(JSON.stringify(x)) })
   useEffect(() => { if (!draft) load(); api.templates().then(setTemplates) }, [])
@@ -76,6 +76,8 @@ export default function ProfilePage({ snap }: { snap: Snapshot }) {
         {err && <div className="mt-2"><ErrorBar err={err} /></div>}
       </div>
 
+      {!raw && <LintPanel p={p} />}
+
       {raw ? (
         <textarea className="input h-[70vh] font-mono text-xs leading-relaxed" value={rawText} onChange={(e) => setRawText(e.target.value)} />
       ) : (
@@ -115,38 +117,9 @@ export default function ProfilePage({ snap }: { snap: Snapshot }) {
             ))}
           </Section>
 
-          <Section title="모터" onAdd={() => up((d) => d.motors.push({ name: `motor${d.motors.length + 1}`, driver: driverNames[0], addr: 1, max_rpm: 1750, max_hz: 60, accel_ms: 500, decel_ms: 500, reversible: true, regs: {}, cmd_words: { fwd: 1, rev: 2, stop: 5, reset: 7 }, freq_scale: 100 }))}>
-            {p.motors.map((m: any, i: number) => (
-              <Row key={i} onDel={() => up((d) => d.motors.splice(i, 1))}>
-                <F label="이름"><input className="input" value={m.name} onChange={(e) => up((d) => (d.motors[i].name = e.target.value))} /></F>
-                <F label="드라이버"><DrvSel v={m.driver} names={driverNames} onChange={(v) => up((d) => (d.motors[i].driver = v))} /></F>
-                <F label="주소/ID"><input className="input" type="number" value={m.addr} onChange={(e) => up((d) => (d.motors[i].addr = +e.target.value))} /></F>
-                <F label="최대 Hz"><input className="input" type="number" value={m.max_hz} onChange={(e) => up((d) => (d.motors[i].max_hz = +e.target.value))} /></F>
-                <F label="Run DO(gpio)"><input className="input" type="number" value={m.run_do ?? ''} onChange={(e) => up((d) => (d.motors[i].run_do = e.target.value === '' ? null : +e.target.value))} /></F>
-                <F label="Dir DO(gpio)"><input className="input" type="number" value={m.dir_do ?? ''} onChange={(e) => up((d) => (d.motors[i].dir_do = e.target.value === '' ? null : +e.target.value))} /></F>
-                <F label="레지스터 맵(JSON, modbus)" wide><JsonInput value={m.regs} onChange={(v) => up((d) => (d.motors[i].regs = v))} /></F>
-                <F label="명령 워드(JSON)" wide><JsonInput value={m.cmd_words} onChange={(v) => up((d) => (d.motors[i].cmd_words = v))} /></F>
-              </Row>
-            ))}
-          </Section>
+          <MotorSection p={p} up={up} snap={snap} presets={presets} driverNames={driverNames} />
 
-          <Section title="센서 (DI)" onAdd={() => up((d) => d.sensors.push({ name: `sensor${d.sensors.length + 1}`, driver: driverNames[0], di: 0, role: 'generic', nc: false, debounce_ms: 20 }))}>
-            {p.sensors.map((s: any, i: number) => (
-              <Row key={i} onDel={() => up((d) => d.sensors.splice(i, 1))}>
-                <F label="이름"><input className="input" value={s.name} onChange={(e) => up((d) => (d.sensors[i].name = e.target.value))} /></F>
-                <F label="드라이버"><DrvSel v={s.driver} names={driverNames} onChange={(v) => up((d) => (d.sensors[i].driver = v))} /></F>
-                <F label="DI 채널"><input className="input" type="number" value={s.di} onChange={(e) => up((d) => (d.sensors[i].di = +e.target.value))} /></F>
-                <F label="역할"><select className="input" value={s.role} onChange={(e) => up((d) => (d.sensors[i].role = e.target.value))}>{ROLES.map((r) => <option key={r}>{r}</option>)}</select></F>
-                <F label="NC 접점"><Switch checked={s.nc} onChange={(v) => up((d) => (d.sensors[i].nc = v))} label={t('활성=LOW')} /></F>
-                <F label="디바운스(ms)"><input className="input" type="number" value={s.debounce_ms} onChange={(e) => up((d) => (d.sensors[i].debounce_ms = +e.target.value))} /></F>
-                {POINT_ROLES.includes(s.role) && (
-                  <F label="위치(mm)"><input className="input" type="number" min={0} max={p.module.length_mm}
-                    placeholder={String(s.role === 'entry' ? 0 : s.role === 'exit' ? p.module.length_mm : s.role === 'divert' ? Math.round(divertPos(p)) : p.module.length_mm / 2)}
-                    value={s.pos_mm ?? ''} onChange={(e) => up((d) => (d.sensors[i].pos_mm = e.target.value === '' ? null : +e.target.value))} /></F>
-                )}
-              </Row>
-            ))}
-          </Section>
+          <SensorSection p={p} up={up} snap={snap} presets={presets} driverNames={driverNames} />
 
           <Section title="액추에이터 (DO)" onAdd={() => up((d) => d.actuators.push({ name: `act${d.actuators.length + 1}`, driver: driverNames[0], do: 0, kind: 'generic', default_on: false }))}>
             {p.actuators.map((a: any, i: number) => (
@@ -201,6 +174,8 @@ export default function ProfilePage({ snap }: { snap: Snapshot }) {
               <F label="비밀번호"><input className="input" type="password" value={p.mqtt.password ?? ''} onChange={(e) => up((d) => (d.mqtt.password = e.target.value || null))} /></F>
             </Row>
           </Section>
+
+          <AuthSection p={p} up={up} />
 
           <Section title="상위 연계 (PLC · 로봇)">
             <Row>

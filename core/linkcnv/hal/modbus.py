@@ -12,7 +12,8 @@ from __future__ import annotations
 
 import asyncio
 
-from ..config.schema import MotorCfg
+from ..config.schema import AnalogInCfg, AnalogOutCfg, MotorCfg
+from . import analog as A
 from .base import Driver, HalError, MotorStatus
 
 try:
@@ -32,6 +33,7 @@ class _ModbusBase(Driver):
         self._motors: dict[str, MotorStatus] = {}
         self._lock = asyncio.Lock()
         self.timeout = float(params.get("timeout", 0.3))
+        self._ao_cfgs: dict[int, AnalogOutCfg] = {}
 
     def _make_client(self):  # pragma: no cover
         raise NotImplementedError
@@ -111,8 +113,9 @@ class _ModbusBase(Driver):
         st.running, st.speed_pct = False, 0
 
     async def motor_reset(self, m: MotorCfg) -> None:
+        # some drives (e.g. Delta) take reset on a separate register: regs.reset
         if "reset" in m.cmd_words:
-            await self._wr(m, "cmd", m.cmd_words["reset"])
+            await self._wr(m, "reset" if "reset" in m.regs else "cmd", m.cmd_words["reset"])
 
     async def motor_status(self, m: MotorCfg) -> MotorStatus:
         st = self._motors.setdefault(m.name, MotorStatus())
@@ -134,9 +137,32 @@ class _ModbusBase(Driver):
                 st.fault = True
         return st
 
+    # ---- analog (remote I/O AO/AI modules) ---------------------------------
+    async def write_ao(self, cfg: AnalogOutCfg, fraction: float) -> None:
+        if cfg.device != "modbus_ao":
+            return await super().write_ao(cfg, fraction)
+        self._ao_cfgs[cfg.channel] = cfg
+        async with self._lock:
+            raw = A.fraction_to_raw(fraction, cfg.raw_max)
+            rr = await self.client.write_register(cfg.channel, raw, slave=cfg.unit or self.io_unit)
+        self._chk(rr, "write_ao")
+
+    async def read_ai(self, cfg: AnalogInCfg, motor: MotorCfg | None = None) -> float:
+        if cfg.device != "modbus_ai":
+            return await super().read_ai(cfg, motor)
+        async with self._lock:
+            rr = await self.client.read_input_registers(cfg.channel, count=1,
+                                                        slave=cfg.unit or self.io_unit)
+        raw = int(self._chk(rr, "read_ai").registers[0])
+        return max(0.0, min(1.0, raw / cfg.raw_max))
+
     async def all_off(self) -> None:
-        for m_name in list(self._motors):
-            pass  # motor configs needed; handled by controller calling motor_stop
+        for cfg in list(self._ao_cfgs.values()):
+            try:
+                if self.client and self.client.connected:
+                    await self.write_ao(cfg, 0.0)
+            except Exception:  # noqa: BLE001
+                pass
         try:
             if self.client and self.client.connected:
                 for ch in self.params.get("all_off_coils", []):
