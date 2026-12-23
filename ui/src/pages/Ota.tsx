@@ -22,6 +22,12 @@ export default function Ota() {
           <Info k={t('채널')} v={st?.channel ?? '-'} />
           <Info k={t('마지막 확인')} v={st?.last_check ? new Date(st.last_check * 1000).toLocaleString('ko-KR') : '-'} />
         </div>
+        {hasUpdate && st?.notes && (
+          <div className="mt-3 rounded-xl bg-zinc-950/50 p-3 ring-1 ring-inset ring-emerald-500/30">
+            <div className="label">{t('이번 버전에서 바뀐 점')}</div>
+            <div className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap text-sm text-zinc-200">{st.notes}</div>
+          </div>
+        )}
         {!avail && <div className="mt-3 flex gap-2 rounded-lg bg-zinc-950/50 p-3 text-sm text-zinc-400 ring-1 ring-inset ring-white/5"><Icon name="alert" size={16} className="mt-0.5 shrink-0 text-amber-400" /><div>{st?.message ?? '업데이터 서비스에 연결할 수 없습니다.'}<br />Pi에서는 <code>linkcnv-updater</code> systemd 서비스가 실행되어야 합니다.</div></div>}
         {st?.progress && <div className="mt-3 text-sm text-emerald-300">{st.progress}</div>}
         <div className="mt-3"><ErrorBar err={err} /></div>

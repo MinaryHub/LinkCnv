@@ -62,7 +62,7 @@ LINKCNV_DATA=/tmp/B LINKCNV_DEFAULT_PROFILE=line_sim_B.yaml .venv/bin/python -m 
 ## 라즈베리파이 설치
 ```bash
 git clone <repo> && cd LinkCnv
-sudo ./deploy/install.sh ghcr.io/<org>/linkcnv 0.1.0
+sudo ./deploy/install.sh ghcr.io/knoxxr/linkcnv 0.5.0
 # UI: http://<pi-ip>:8080  /  http://linkcnv-<serial>.local:8080
 ```
 설치 후 UI → 프로파일 → 템플릿 `belt_1motor_gpio_rtu.yaml` 을 불러와 GPIO 핀·RS485 포트·인버터 레지스터 맵을 현장에 맞게 수정하고 저장합니다.

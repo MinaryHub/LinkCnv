@@ -14,8 +14,8 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*
 COPY core/pyproject.toml core/
 COPY core/linkcnv core/linkcnv
-RUN pip install --no-cache-dir ./core && \
-    (pip install --no-cache-dir "gpiozero>=2.0" "lgpio>=0.2" || echo "gpio libs skipped")
+# GPIO + I2C (pi) and CANopen (can) drivers belong to the product: fail the build if they don't install
+RUN pip install --no-cache-dir "./core[pi,can]"
 COPY profiles/ profiles/
 COPY --from=ui /ui/dist ui/
 VOLUME ["/data"]

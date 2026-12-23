@@ -91,6 +91,12 @@ def sh(*args: str, timeout: int = 600) -> str:
     return r.stdout
 
 
+def compose_up() -> None:
+    # the tag lives in version.env, which docker compose only reads when told to: without
+    # --env-file it silently falls back to the default image in docker-compose.yml
+    sh("docker", "compose", "--env-file", str(VERSION_ENV), "up", "-d", "--no-deps", "core")
+
+
 def verify_sig(data: bytes, sig_b64: str) -> bool:
     if not PUBKEY.exists():
         return False
@@ -198,11 +204,12 @@ class Updater:
             self.progress = f"pulling {image}:{tag}"
             sh("docker", "pull", f"{image}:{tag}", timeout=1800)
             self.progress = "switching"
-            env.update(LINKCNV_IMAGE=image, LINKCNV_TAG=tag, LINKCNV_PREV_TAG=prev)
+            env.update(LINKCNV_PREV_IMAGE=env.get("LINKCNV_IMAGE", image), LINKCNV_IMAGE=image,
+                       LINKCNV_TAG=tag, LINKCNV_PREV_TAG=prev)
             self.state.update(pending={"from": prev, "to": tag, "ts": time.time()})
             save_state(self.state)
             write_env(VERSION_ENV, env)
-            sh("docker", "compose", "up", "-d", "--no-deps", "core")
+            compose_up()
             self.progress = "health check"
             if self._wait_health():
                 self.state.update(pending=None, last_result=f"updated {prev} -> {tag}")
@@ -241,8 +248,10 @@ class Updater:
         env = read_env(VERSION_ENV)
         cur = env.get("LINKCNV_TAG", "")
         env.update(LINKCNV_TAG=tag, LINKCNV_PREV_TAG=cur)
+        if env.get("LINKCNV_PREV_IMAGE"):          # the image name may differ between versions
+            env["LINKCNV_IMAGE"], env["LINKCNV_PREV_IMAGE"] = env["LINKCNV_PREV_IMAGE"], env["LINKCNV_IMAGE"]
         write_env(VERSION_ENV, env)
-        sh("docker", "compose", "up", "-d", "--no-deps", "core")
+        compose_up()
 
     def rollback(self) -> dict:
         if self.busy:

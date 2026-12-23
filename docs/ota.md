@@ -5,6 +5,21 @@
 - 호스트의 `linkcnv-updater`(systemd)가 매니페스트를 확인하고 이미지 교체·헬스체크·롤백을 수행. 앱 컨테이너는 unix socket(`/run/linkcnv/updater.sock`)으로 status/check/apply/rollback 만 요청.
 - 설정(`/var/lib/linkcnv/data`)·이벤트 DB는 볼륨에 있어 업데이트와 무관하게 유지.
 
+## 릴리스 발행 순서
+**처음 한 번만**
+1. 서명 키 만들기(개인 PC에서): `pip install pynacl && python updater/sign_manifest.py keygen`
+   - `ota_priv.key` 내용 → GitHub 저장소 Settings → Secrets and variables → Actions → `OTA_PRIV_KEY`. 파일은 안전한 곳에 보관하고 저장소에 올리지 않는다. 잃어버리면 모든 장비의 공개키를 다시 깔아야 한다.
+   - `ota_pub.key` → 각 장비의 `/etc/linkcnv/ota_pub.key`
+2. 업데이트 서버 정하기: 장비에서 접속되는 HTTPS 주소. 각 장비 `/etc/linkcnv/updater.env` 의 `LINKCNV_MANIFEST_URL` 에 적는다.
+3. 이미지가 비공개면 각 장비에서 `sudo docker login ghcr.io -u <github-user>` (`read:packages` 권한 토큰).
+4. 0.5.0 이전에 설치한 장비는 새 소스로 `sudo ./deploy/install.sh ghcr.io/knoxxr/linkcnv <버전>` 을 한 번 실행한다. 업데이터는 OTA 로 교체되지 않는다.
+
+**릴리스마다**
+1. `core/linkcnv/__init__.py` 와 `core/pyproject.toml` 의 버전을 올리고 `CHANGELOG.md` 에 `## <버전>` 항목을 쓴다(테스트가 일치를 확인).
+2. `main` 의 CI 가 통과한 뒤 장비 한 대에서 시험한다.
+3. GitHub Release 를 태그 `v<버전>` 으로 발행한다. 태그와 버전이 다르거나 `OTA_PRIV_KEY` 가 없으면 이미지를 올리기 전에 중단된다.
+4. 릴리스에 첨부된 `manifest.json` 과 `manifest.json.sig` 를 업데이트 서버의 `linkcnv/stable/` 에 올린다. 이때부터 장비의 업데이트 화면에 새 버전이 보인다.
+
 ## 매니페스트
 ```
 https://<server>/linkcnv/stable/manifest.json

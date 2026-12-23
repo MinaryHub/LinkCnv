@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # LinkCnv installer for Raspberry Pi OS (64-bit). Run as root:  sudo ./install.sh [image] [tag]
 set -euo pipefail
-IMAGE="${1:-ghcr.io/smic/linkcnv}"
+IMAGE="${1:-ghcr.io/knoxxr/linkcnv}"
 TAG="${2:-latest}"
 SRC_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 
@@ -15,17 +15,26 @@ if ! command -v docker >/dev/null; then
 fi
 usermod -aG docker "${SUDO_USER:-pi}" 2>/dev/null || true
 
+if ! docker pull -q "$IMAGE:$TAG"; then
+  echo "!! cannot download $IMAGE:$TAG"
+  echo "   private image? log in once as root (token needs read:packages):  sudo docker login ghcr.io -u <github-user>"
+  exit 1
+fi
+
 mkdir -p /opt/linkcnv/updater /etc/linkcnv /var/lib/linkcnv/data /var/lib/linkcnv/mqtt /run/linkcnv
 install -m 644 "$SRC_DIR/deploy/docker-compose.yml" /opt/linkcnv/docker-compose.yml
 install -m 644 "$SRC_DIR/deploy/mosquitto.conf"     /opt/linkcnv/mosquitto.conf
 install -m 755 "$SRC_DIR/updater/linkcnv_updater.py" /opt/linkcnv/updater/linkcnv_updater.py
 install -m 644 "$SRC_DIR/deploy/linkcnv.service" "$SRC_DIR/deploy/linkcnv-updater.service" /etc/systemd/system/
 
-[ -f /etc/linkcnv/version.env ] || cat > /etc/linkcnv/version.env <<ENV
+# first install, or an explicit tag on an existing device (the old one stays available for rollback)
+OLD_TAG="$(sed -n 's/^LINKCNV_TAG=//p' /etc/linkcnv/version.env 2>/dev/null || true)"
+if [ -z "$OLD_TAG" ] || { [ $# -ge 2 ] && [ "$OLD_TAG" != "$TAG" ]; }; then cat > /etc/linkcnv/version.env <<ENV
 LINKCNV_IMAGE=$IMAGE
 LINKCNV_TAG=$TAG
-LINKCNV_PREV_TAG=
+LINKCNV_PREV_TAG=$OLD_TAG
 ENV
+fi
 [ -f /etc/linkcnv/updater.env ] || cat > /etc/linkcnv/updater.env <<ENV
 LINKCNV_MANIFEST_URL=https://updates.example.com/linkcnv/{channel}/manifest.json
 LINKCNV_CHANNEL=stable
@@ -43,6 +52,7 @@ SERIAL=$(awk '/Serial/ {print substr($3,13)}' /proc/cpuinfo 2>/dev/null || echo 
 hostnamectl set-hostname "linkcnv-${SERIAL}" 2>/dev/null || true
 
 systemctl daemon-reload
-systemctl enable --now linkcnv-updater.service
-systemctl enable --now linkcnv.service
+systemctl enable linkcnv-updater.service linkcnv.service
+systemctl restart linkcnv-updater.service
+systemctl restart linkcnv.service        # stops the conveyor for a few seconds on an existing device
 echo "== done. UI: http://$(hostname -I | awk '{print $1}'):8080  (also http://linkcnv-${SERIAL}.local:8080)"

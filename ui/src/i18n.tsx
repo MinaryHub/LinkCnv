@@ -172,6 +172,7 @@ const EN: Record<string, string> = {
   '클릭: 선택 · 센서 드래그: 설치 위치 · ▶ 핸들 드래그: 길이/폭 · 빈 곳 드래그: 회전': 'Click: select · drag sensor: position · drag ▶ handle: length/width · drag empty space: orbit',
   '저장하지 않은 변경이 있습니다. 편집을 종료할까요?': 'Unsaved changes. Leave the editor?', '기본 ON': 'Default ON', '시작 시 ON': 'ON at start',
   // easy operation / easy setup
+  '이번 버전에서 바뀐 점': "What's new",
   '조치 완료 · 다시 준비': "Done \u00b7 get ready again",
   '더보기': "More",
   '상세 설정': "Advanced setup",

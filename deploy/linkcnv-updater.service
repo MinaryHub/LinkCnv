@@ -8,10 +8,14 @@ Type=simple
 EnvironmentFile=-/etc/linkcnv/updater.env
 ExecStartPre=/usr/bin/python3 /opt/linkcnv/updater/linkcnv_updater.py --recover
 ExecStart=/usr/bin/python3 /opt/linkcnv/updater/linkcnv_updater.py
+# --recover may wait 15 s + the health timeout before it rolls back
+TimeoutStartSec=600
 Restart=always
 RestartSec=5
 RuntimeDirectory=linkcnv
 RuntimeDirectoryMode=0755
+# the app container bind-mounts this directory: keep it across updater restarts
+RuntimeDirectoryPreserve=yes
 
 [Install]
 WantedBy=multi-user.target

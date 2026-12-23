@@ -7,6 +7,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
+      - name: Release checks (version matches the tag, signing key present)
+        if: github.event_name == 'release'
+        env: { OTA_PRIV_KEY: "${{ secrets.OTA_PRIV_KEY }}" }
+        run: |
+          python updater/make_manifest.py --tag "$GITHUB_REF_NAME" --check
+          [ -n "$OTA_PRIV_KEY" ] || { echo "::error::Repository secret OTA_PRIV_KEY is missing (docs/ota.md)"; exit 1; }
       - run: pip install -e "core[dev]"
       - run: ruff check core
       - run: pytest core -q
@@ -19,7 +25,7 @@ jobs:
     needs: test
     if: github.event_name == 'release' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    permissions: { contents: read, packages: write }
+    permissions: { contents: write, packages: write }   # contents: attach the manifest to the release
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3
@@ -38,16 +44,18 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
       - name: Publish signed OTA manifest (release only)
         if: github.event_name == 'release'
-        env: { OTA_PRIV_KEY: "${{ secrets.OTA_PRIV_KEY }}" }
+        env:
+          OTA_PRIV_KEY: "${{ secrets.OTA_PRIV_KEY }}"
+          RELEASE_NOTES: "${{ github.event.release.body }}"
+          GH_TOKEN: "${{ github.token }}"
         run: |
           pip install pynacl
-          VER="${GITHUB_REF_NAME#v}"
-          mkdir -p out && cat > out/manifest.json <<M
-          {"channel":"stable","version":"$VER","tag":"$VER","image":"ghcr.io/${{ github.repository }}","notes":$(jq -Rs . <<< "${{ github.event.release.body }}")}
-          M
-          echo "$OTA_PRIV_KEY" > ota_priv.key
+          python updater/make_manifest.py --tag "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --out out/manifest.json
+          printf '%s' "$OTA_PRIV_KEY" > ota_priv.key
           python updater/sign_manifest.py sign out/manifest.json ota_priv.key
-          echo "manifest + .sig in out/ — upload to your update server (e.g. GitHub Pages / S3)"
+          rm -f ota_priv.key
+          gh release upload "$GITHUB_REF_NAME" out/manifest.json out/manifest.json.sig --clobber
+          echo "Upload both files to your update server: <server>/linkcnv/stable/"
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'release'
         with: { name: ota-manifest, path: out/ }

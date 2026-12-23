@@ -10,3 +10,6 @@ ui/dist/
 *.db
 .env
 .DS_Store
+
+# OTA signing keys must never be committed
+*.key
