@@ -72,9 +72,11 @@ class OpcuaServer:
                     return [ua.Variant(False, ua.VariantType.Boolean)]
             return impl
 
+        ok_arg = ua.Argument()
+        ok_arg.Name, ok_arg.ValueRank = "ok", -1
+        ok_arg.DataType = ua.NodeId(ua.ObjectIds.Boolean)
         for action in ("start", "stop", "reset", "release"):
-            await root.add_method(idx, action.capitalize(), method(action), [],
-                                  [ua.VariantType.Boolean])
+            await root.add_method(idx, action.capitalize(), method(action), [], [ok_arg])
 
         await self.server.start()
         self._task = asyncio.create_task(self._sync(), name="opcua-sync")

@@ -3,11 +3,12 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .. import __version__
 from ..config import Profile, list_profiles, load_profile, profiles_dir, save_profile
 from ..config.presets import catalogue, lint_profile
+from ..config.wizard import WizardAnswers, build_profile
 from .auth import PERMISSIONS, allowed, request_role, require
 from .auth import login as auth_login
 from .deps import ctx
@@ -39,6 +40,8 @@ class JogReq(BaseModel):
     direction: str = "fwd"
     speed_pct: float = 30
     run: bool = True
+    ttl_ms: int | None = Field(None, ge=100, le=5000,
+                               description="dead-man: motor stops unless the jog is repeated in time")
 
 
 @router.post("/control/jog")
@@ -46,7 +49,7 @@ async def jog(req: JogReq, _role: str = require("manual")) -> dict:
     try:
         return await ctx().controller.send("jog", **req.model_dump())
     except Exception as e:  # noqa: BLE001
-        raise _err(e)
+        raise _err(e) from e
 
 
 class RecipeReq(BaseModel):
@@ -60,7 +63,22 @@ async def set_recipe(req: RecipeReq, _role: str = require("run")) -> dict:
         save_profile(ctx().controller.profile)
         return res
     except Exception as e:  # noqa: BLE001
-        raise _err(e)
+        raise _err(e) from e
+
+
+class SpeedReq(BaseModel):
+    pct: float = Field(..., ge=20, le=150, description="% of the active recipe's speed")
+
+
+@router.post("/control/speed")
+async def set_speed(req: SpeedReq, _role: str = require("run")) -> dict:
+    """Live speed trim on top of the recipe (not saved; 100 % again after a recipe change)."""
+    try:
+        res = await ctx().controller.send("speed", pct=req.pct)
+    except Exception as e:  # noqa: BLE001
+        raise _err(e) from e
+    await ctx().store.add("command", {"action": "speed", "result": res})
+    return res
 
 
 class CarrierReq(BaseModel):
@@ -74,7 +92,7 @@ async def set_carrier(req: CarrierReq, _role: str = require("run")) -> dict:
     try:
         return await ctx().controller.send("carrier", **req.model_dump())
     except Exception as e:  # noqa: BLE001
-        raise _err(e)
+        raise _err(e) from e
 
 
 class RouteReq(BaseModel):
@@ -87,7 +105,7 @@ async def set_route(req: RouteReq, _role: str = require("run")) -> dict:
     try:
         return await ctx().controller.send("route", divert=req.divert)
     except Exception as e:  # noqa: BLE001
-        raise _err(e)
+        raise _err(e) from e
 
 
 class LiftReq(BaseModel):
@@ -100,7 +118,7 @@ async def set_lift(req: LiftReq, _role: str = require("run")) -> dict:
     try:
         return await ctx().controller.send("lift", up=req.up)
     except Exception as e:  # noqa: BLE001
-        raise _err(e)
+        raise _err(e) from e
 
 
 # generic /control/{action} must be registered after the fixed /control/* routes
@@ -112,7 +130,7 @@ async def control(action: str, _role: str = require("run")) -> dict:
     try:
         res = await ctx().controller.send(action)
     except Exception as e:  # noqa: BLE001
-        raise _err(e)
+        raise _err(e) from e
     await ctx().store.add("command", {"action": action, "result": res})
     return res
 
@@ -127,7 +145,7 @@ async def set_do(name: str, req: DoReq, _role: str = require("manual")) -> dict:
     try:
         return await ctx().controller.send("set_do", name=name, value=req.value)
     except Exception as e:  # noqa: BLE001
-        raise _err(e)
+        raise _err(e) from e
 
 
 # ---------------------------------------------------------------- alarms / events
@@ -170,6 +188,8 @@ async def get_profile(request: Request) -> dict:
 @router.put("/config/profile")
 async def put_profile(profile: Profile, _role: str = require("config")) -> dict:
     c = ctx().controller
+    if c.sm.state.value in ("running", "manual"):
+        raise HTTPException(409, "stop the conveyor before changing the configuration")
     # a masked secret coming back means "unchanged"
     for (new_obj, k), (cur_obj, _) in zip(_secrets(profile), _secrets(c.profile), strict=True):
         if getattr(new_obj, k) == SECRET_MASK:
@@ -202,6 +222,15 @@ async def profile_template(file: str) -> dict:
 async def profile_presets() -> dict:
     """Sensor roles/sets and motor types with vendor examples for the setup UI."""
     return catalogue()
+
+
+@router.post("/config/wizard")
+async def config_wizard(a: WizardAnswers, _role: str = require("config")) -> dict:
+    """Easy setup: plain answers -> complete profile + wiring table + check. Saves nothing."""
+    r = build_profile(a, ctx().controller.profile)
+    issues = lint_profile(r["profile"])
+    return {**r, "profile": r["profile"].model_dump(mode="json"), "issues": issues,
+            "ok": not any(i["level"] == "error" for i in issues)}
 
 
 @router.post("/config/profile/lint")
@@ -242,7 +271,7 @@ async def sim(req: SimReq, _role: str = require("sim")) -> Any:
         return await ctx().controller.send("sim", **{k: v for k, v in req.model_dump().items()
                                                     if v is not None})
     except Exception as e:  # noqa: BLE001
-        raise _err(e)
+        raise _err(e) from e
 
 
 # ---------------------------------------------------------------- auth
@@ -311,7 +340,7 @@ async def robot_place(req: PlaceReq, _role: str = require("robot")) -> dict:
     try:
         return _robot().reserve_place(req.carrier)
     except Exception as e:  # noqa: BLE001
-        raise _err(e)
+        raise _err(e) from e
 
 
 @router.post("/robot/done")
@@ -360,7 +389,7 @@ async def fleet_start(req: LineCmd, _role: str = require("ota")) -> dict:
     try:
         return await f.start(req.targets)
     except Exception as e:  # noqa: BLE001
-        raise _err(e)
+        raise _err(e) from e
 
 
 # ---------------------------------------------------------------- ota
@@ -379,7 +408,7 @@ async def ota_apply(_role: str = require("ota")) -> dict:
     try:
         return await ctx().ota.apply()
     except Exception as e:  # noqa: BLE001
-        raise _err(e)
+        raise _err(e) from e
 
 
 @router.post("/ota/rollback")
@@ -387,4 +416,4 @@ async def ota_rollback(_role: str = require("ota")) -> dict:
     try:
         return await ctx().ota.rollback()
     except Exception as e:  # noqa: BLE001
-        raise _err(e)
+        raise _err(e) from e

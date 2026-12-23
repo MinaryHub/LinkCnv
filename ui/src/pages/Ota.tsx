@@ -7,7 +7,7 @@ import { useT } from '../i18n'
 export default function Ota() {
   const t = useT()
   const [st, setSt] = useState<any>(null)
-  const { busy, err, run } = useAction()
+  const { busy, err, run } = useAction(true)
   const load = () => api.ota.status().then(setSt).catch(() => {})
   useEffect(() => { load(); const t = setInterval(load, 5000); return () => clearInterval(t) }, [])
   const avail = st?.available_updater

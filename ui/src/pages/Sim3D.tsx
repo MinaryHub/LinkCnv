@@ -22,7 +22,7 @@ export default function Sim3D({ snap }: { snap: Snapshot }) {
   const t = useT()
   const host = useRef<HTMLDivElement>(null)
   const scene = useRef<ConveyorScene | null>(null)
-  const { busy, err, run } = useAction()
+  const { busy, err, run } = useAction(true)
   const can = useCan()
   const canSim = can('sim')
   const canEdit = can('config')

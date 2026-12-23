@@ -6,6 +6,8 @@ body {
   font-family: "Pretendard", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Noto Sans KR", "Malgun Gothic", sans-serif;
   -webkit-tap-highlight-color: transparent;
   background: #09090b;
+  word-break: keep-all;          /* Korean: wrap between words, not inside them */
+  overflow-wrap: anywhere;
 }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: #27272a; border-radius: 8px; border: 2px solid #09090b; }

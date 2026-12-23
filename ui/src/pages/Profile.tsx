@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Profile, Snapshot } from '../api'
 import { api } from '../api'
+import { Link } from 'react-router-dom'
 import { ErrorBar, Switch, useAction } from '../components'
 import { Icon, type IconName } from '../icons'
 import { DIVERT_MODE, TYPE_IO, addTypeIo, divertPos, missingTypeIo } from '../typeIo'
@@ -24,7 +25,7 @@ export default function ProfilePage({ snap }: { snap: Snapshot }) {
   const [rawText, setRawText] = useState('')
   const [saved, setSaved] = useState(false)
   const [orig, setOrig] = useState(() => draft?.orig ?? '')
-  const { busy, err, run } = useAction()
+  const { busy, err, run } = useAction(true)
   const presets = usePresets()
 
   const load = () => api.profile().then((x) => { draft = null; setP(x); setOrig(JSON.stringify(x)) })
@@ -62,6 +63,7 @@ export default function ProfilePage({ snap }: { snap: Snapshot }) {
           <div className="text-sm text-zinc-400">{t('컨베이어 구조·I/O·레시피를 설정합니다. 저장하면 컨트롤러가 재시작됩니다.')}</div>
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-2">
+          <Link to="/setup" className="btn btn-sm btn-ghost"><Icon name="check" size={15} />{t('쉬운 설정')}</Link>
           <select className="input !w-auto" defaultValue="" onChange={(e) => e.target.value && api.template(e.target.value).then((t) => { setP(t); e.target.value = '' })}>
             <option value="">{t('템플릿 불러오기…')}</option>
             {templates.map((t) => <option key={t.file} value={t.file}>{t.name ?? t.file} ({t.type})</option>)}

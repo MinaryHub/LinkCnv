@@ -298,6 +298,15 @@ def lint_profile(raw: dict | Profile) -> list[dict]:
             for attr in ("ready_do", "busy_do"):
                 if getattr(h, attr) is not None:
                     do_use.setdefault((h.driver, getattr(h, attr)), []).append(f"{side}.{attr}")
+    # GPIO pins are one pool: the same pin can't be an input and an output
+    for m in p.motors:
+        if m.analog is not None and m.analog.device == "pwm":
+            do_use.setdefault((m.analog.driver or m.driver, m.analog.channel), []).append(
+                f"모터 {m.name} PWM")
+    for key in di_use.keys() & do_use.keys():
+        if kinds.get(key[0]) == "gpio":
+            out.append(_issue("error", "sensors", f"GPIO {key[1]} 핀이 입력과 출력에 함께 쓰였습니다 → "
+                                                  f"{', '.join(di_use[key] + do_use[key])}"))
     for (drv, ch), users in di_use.items():
         if len(users) > 1:
             out.append(_issue("error", "sensors", f"입력 채널 중복 {drv}:DI{ch} → {', '.join(users)}"))
@@ -317,6 +326,8 @@ def lint_profile(raw: dict | Profile) -> list[dict]:
                               f"(현재 {dk})."))
         if dk == "gpio" and m.run_do is None:
             out.append(_issue("error", f"motors.{i}.run_do", f"{m.name}: GPIO 모터는 운전 DO(run_do)가 필요합니다."))
+        if dk in ("modbus_rtu", "modbus_tcp") and m.type in ("gpio_relay", "mdr") and m.run_do is None:
+            out.append(_issue("error", f"motors.{i}.run_do", f"{m.name}: 운전 DO(run_do)가 필요합니다."))
         if dk in ("modbus_rtu", "modbus_tcp") and m.type not in ("gpio_relay", "mdr", "analog") \
                 and m.analog is None:
             for k in ("cmd", "freq"):

@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from 'react'
-import { useT } from './i18n'
+import { friendlyError } from './guide'
+import { useI18n, useT } from './i18n'
 import { Icon, type IconName } from './icons'
+import { notify } from './toast'
 import { TipBody, useHelp, useTip } from './tooltip'
 
 /* ---------------------------------------------------------------- state */
@@ -46,12 +48,18 @@ export function Dot({ on, color = 'emerald' }: { on: boolean | null | undefined;
 }
 
 /* ---------------------------------------------------------------- actions */
-export function useAction() {
+/** Runs a command: busy flag while it runs, failures as a plain-language message. Without
+    `inline` the message pops up as a toast; with it the caller shows `err` in an ErrorBar. */
+export function useAction(inline = false) {
+  const { lang } = useI18n()
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true); setErr(null)
-    try { await fn() } catch (e: any) { setErr(e.message ?? String(e)); setTimeout(() => setErr(null), 4000) }
+    try { await fn() } catch (e: any) {
+      const msg = friendlyError(e.message || String(e), lang)
+      if (inline) { setErr(msg); setTimeout(() => setErr(null), 6000) } else notify(msg)
+    }
     finally { setBusy(false) }
   }
   return { busy, err, run }

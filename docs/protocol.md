@@ -6,7 +6,8 @@
 | GET | `/status` | 전체 스냅샷(상태, 센서, 출력, 모터, 알람, 카운트, sim) |
 | GET | `/health` | `{ok, version, loop_age_ms, state}` — 워치독/OTA 헬스체크 |
 | POST | `/control/{start\|stop\|reset\|manual\|auto\|release}` | 상태 전이. 불가 시 409 |
-| POST | `/control/jog` | `{motor?, direction, speed_pct, run}` (manual 전용) |
+| POST | `/control/jog` | `{motor?, direction, speed_pct, run, ttl_ms?}` (manual 전용). `ttl_ms` 를 주면 그 시간 안에 다시 보내지 않을 때 모터가 멈춘다(데드맨) |
+| POST | `/control/speed` | `{pct: 20~150}` 레시피 속도에 대한 실시간 배율(저장 안 됨, 레시피 변경 시 100%) |
 | POST | `/control/recipe` | `{name}` 활성 레시피 변경(저장됨) |
 | POST | `/io/do/{name}` | `{value}` 수동 출력(manual 전용) |
 | GET | `/alarms` · POST `/alarms/{code}/ack` | 활성 알람 |
@@ -14,6 +15,7 @@
 | GET/PUT | `/config/profile` | 활성 프로파일 조회/저장(저장 시 컨트롤러 재시작, 422=검증 실패) |
 | POST | `/config/profile/validate` | 저장 없이 검증 |
 | GET | `/config/profiles` · `/config/profiles/{file}` | 템플릿 목록/내용 |
+| POST | `/config/wizard` | 쉬운 설정 답변 → `{profile, wiring, notes, issues, speed}`. 저장하지 않음 |
 | GET | `/config/schema` | 프로파일 JSON Schema |
 | GET | `/config/presets` | 설정 카탈로그: 센서 역할(기본 NC/디바운스/위치)·센서 종류·컨베이어 타입별 추천 센서 세트·모터 종류(필요 필드, 레지스터 키, 제조사 예시 맵) |
 | POST | `/config/profile/lint` | 저장 없이 설정 점검 → `{ok, issues:[{level: error\|warning\|info, path, msg}]}` (E-Stop NO 배선, 채널 중복, 모터/드라이버 불일치, 레지스터 누락, 잼 타임아웃 vs 예상 이송시간 등) |
@@ -48,6 +50,11 @@
 
 ## WebSocket `/ws/status`
 10Hz 로 `{"type":"status","data":<snapshot>}`, 이벤트 발생 시 `{"type":"state"|"alarm"|"alarm_clear","data":...}`.
+
+### 스냅샷의 조작 보조 필드
+`readiness`: 시작 전 점검 `[{id: io\|estop\|overload\|motor\|alarms\|downstream, ok, blocking, detail}]` · `hold`: 출구 대기 이유(`downstream`\|`stop_at_exit`\|`delay`\|null) · `speed`: `{override, effective_pct, adjustable}`
+
+`stop` 은 어떤 상태에서도 받아들인다. `reset` 은 끊긴 I/O 를 다시 연결하며, 실패하면 409. 운전/수동 중 `PUT /config/profile` 은 409.
 
 ## 알람 코드
 `ESTOP`(critical) · `JAM`(reason: transit_timeout | exit_blocked) · `OVERLOAD` · `MOTOR_<name>` · `HAL_IO` · `HAL_OPEN` · `LOOP`

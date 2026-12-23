@@ -1,39 +1,41 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import type { Snapshot } from '../api'
 import { api } from '../api'
-import { Card, Dot, ErrorBar, Segmented, Stat, stateLabel, stateTone, useAction } from '../components'
+import { Card, Dot, ErrorBar, Segmented, Stat, useAction } from '../components'
 import Conveyor3D from '../Conveyor3D'
 import { Perm, useCan } from '../auth'
-import { useT } from '../i18n'
+import { recipeName, roleName, kindName } from '../guide'
+import { useI18n, useT } from '../i18n'
+import { OperatorPanel } from '../OperatorPanel'
 import { Icon } from '../icons'
 import { HelpLabel, TipBody, useHelp, useTip } from '../tooltip'
 import { DIVERT_MODE, TYPE_IO, addTypeIo } from '../typeIo'
+
+const DETAIL_KEY = 'linkcnv.details'
 
 export default function Dashboard({ snap }: { snap: Snapshot }) {
   const t = useT()
   const { run } = useAction()
   const can = useCan()
+  const [details, setDetails] = useState(() => { try { return localStorage.getItem(DETAIL_KEY) === '1' } catch { return false } })
+  const toggle = () => setDetails((v) => { try { localStorage.setItem(DETAIL_KEY, v ? '0' : '1') } catch { /* private mode */ } return !v })
   const estopped = snap.state === 'estop'
   const routedType = snap.module.type === 'diverter' || snap.module.type === 'tilt'
   const dv = routedType && snap.divert?.enabled ? snap.divert : null
   return (
-    <div className="mx-auto grid max-w-[1600px] gap-4 xl:grid-cols-12">
-      {/* conveyor */}
-      <Card className="flex flex-col xl:col-span-8" bodyClass="flex flex-1 flex-col" title={t('컨베이어')} icon="cube"
-        actions={<>
-          <Link to="/sim" className="btn btn-sm btn-quiet"><Icon name="cube" size={15} />{t('3D 뷰')}</Link>
-          {snap.sim && can('sim') && (<>
-          <span className="sub hidden sm:inline">{t('시뮬레이션')}</span>
-          <button className="btn btn-sm btn-ghost" title={dv ? t('레시피의 분기 모드대로 경로 결정') : undefined} onClick={() => run(() => api.sim({ op: 'inject' }))}><Icon name="plus" size={15} />{t('물품 투입')}</button>
-          {dv && <button className="btn btn-sm btn-ghost" title={t('이 물품은 분기 라인으로 보냄')} onClick={() => run(() => api.sim({ op: 'inject', divert: true }))}><Icon name="split" size={15} />{t('분기 투입')}</button>}
-          <button className="btn btn-sm btn-ghost" onClick={() => run(() => api.sim({ op: 'fault', code: 21 }))}><Icon name="zap" size={15} />{t('모터 고장')}</button>
-          <button className={`btn btn-sm ${estopped ? 'btn-ghost' : 'btn-danger'}`} onClick={() => run(() => api.sim({ op: 'estop', pressed: !estopped }))}>
-            {t(estopped ? 'E-Stop 해제' : 'E-Stop 누름')}
-          </button>
-          </>)}
-        </>}>
-        <Conveyor3D snap={snap} className="h-[280px] sm:h-[340px] xl:h-auto xl:min-h-[340px] xl:flex-1" />
+    <div className="mx-auto grid max-w-[1600px] gap-4 lg:grid-cols-12">
+      {/* run it */}
+      <div className="flex flex-col gap-4 lg:col-span-5">
+        <OperatorPanel snap={snap} />
+        {routedType && <DivertCard snap={snap} />}
+        {snap.module.type === 'lift' && <LiftCard snap={snap} />}
+      </div>
+
+      {/* see it */}
+      <Card className="flex flex-col lg:col-span-7" bodyClass="flex flex-1 flex-col" title={snap.module.name} icon="cube"
+        actions={<Link to="/sim" className="btn btn-sm btn-quiet"><Icon name="cube" size={15} />{t('3D 뷰')}</Link>}>
+        <Conveyor3D snap={snap} className="h-[240px] sm:h-[320px] lg:h-auto lg:min-h-[300px] lg:flex-1" />
         <div className={`mt-3 grid grid-cols-2 gap-2 ${dv ? 'sm:grid-cols-5' : 'sm:grid-cols-4'}`}>
           <Stat h="입고" k={t('입고')} v={snap.counts.in} />
           <Stat h="출고" k={t('출고')} v={snap.counts.out} />
@@ -41,62 +43,48 @@ export default function Dashboard({ snap }: { snap: Snapshot }) {
           <Stat h="이송 중" k={t('이송 중')} v={snap.items_in_transit} tone="accent" />
           <Stat h="잼" k={t('잼')} v={snap.counts.jams} warn={snap.counts.jams > 0} />
         </div>
+        {snap.sim && can('sim') && (
+          <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-zinc-700 px-3 py-2">
+            <span className="mr-auto text-sm text-zinc-400"><Icon name="flask" size={15} className="mr-1.5 inline" />{t('연습용 시뮬레이션')}</span>
+            <button className="btn btn-sm btn-ghost" onClick={() => run(() => api.sim({ op: 'inject' }))}><Icon name="plus" size={15} />{t('물품 올리기')}</button>
+            {dv && <button className="btn btn-sm btn-ghost" title={t('이 물품은 분기 라인으로 보냄')} onClick={() => run(() => api.sim({ op: 'inject', divert: true }))}><Icon name="split" size={15} />{t('분기 투입')}</button>}
+            <button className="btn btn-sm btn-ghost" onClick={() => run(() => api.sim({ op: 'fault', code: 21 }))}><Icon name="zap" size={15} />{t('모터 고장')}</button>
+            <button className={`btn btn-sm ${estopped ? 'btn-warn' : 'btn-ghost'}`} onClick={() => run(() => api.sim({ op: 'estop', pressed: snap.readiness?.find((r) => r.id === 'estop')?.ok ?? true }))}>
+              {t(snap.readiness?.find((r) => r.id === 'estop')?.ok === false ? 'E-Stop 해제' : 'E-Stop 누름')}
+            </button>
+          </div>
+        )}
       </Card>
 
-      {/* control + recipe */}
-      <div className="flex flex-col gap-4 xl:col-span-4">
-        <ControlCard snap={snap} />
-        {routedType && <DivertCard snap={snap} />}
-        {snap.module.type === 'lift' && <LiftCard snap={snap} />}
-        <RecipeCard snap={snap} />
-      </div>
-
-      <IoCard snap={snap} />
-      <MotorCard snap={snap} />
-
-      {snap.link && <LinkPanel snap={snap} />}
       {snap.robot?.enabled && <RobotPanel snap={snap} />}
+      {snap.link && <LinkPanel snap={snap} />}
+
+      {/* look inside it: sensors, outputs, motor values, recipe numbers */}
+      <div className="lg:col-span-12">
+        <button className="btn btn-quiet w-full" aria-expanded={details} onClick={toggle}>
+          <Icon name={details ? 'arrowUp' : 'arrowDown'} size={16} />{t(details ? '기술 정보 숨기기' : '기술 정보 보기 (센서 · 출력 · 모터 · 레시피)')}
+        </button>
+      </div>
+      {details && <>
+        <IoCard snap={snap} />
+        <MotorCard snap={snap} />
+        <div className="lg:col-span-12"><RecipeCard snap={snap} /></div>
+      </>}
     </div>
   )
 }
 
-/* ------------------------------------------------------------------ control */
-function ControlCard({ snap }: { snap: Snapshot }) {
-  const t = useT()
-  const { busy, err, run } = useAction()
-  const s = snap.state
-  return (
-    <Card title={t('운전 제어')} icon="play" actions={<HelpLabel k="loop" className="sub">loop {snap.loop_ms}ms</HelpLabel>}>
-      <div className={`mb-3 rounded-xl px-4 py-3 ring-1 ring-inset ${stateTone[s] ?? stateTone.init}`}>
-        <div className="text-[11px] font-medium uppercase tracking-wider opacity-70">{t('모듈 상태')}</div>
-        <div className="text-3xl font-bold tracking-tight">{t(stateLabel[s] ?? s)}</div>
-      </div>
-      <ErrorBar err={err} />
-      <Perm perm="run" className="mt-2 grid grid-cols-2 gap-2">
-        <button className="btn btn-lg btn-primary" disabled={busy || s !== 'idle'} onClick={() => run(() => api.control('start'))}><Icon name="play" size={20} />{t('운전')}</button>
-        <button className="btn btn-lg btn-ghost" disabled={busy || s !== 'running'} onClick={() => run(() => api.control('stop'))}><Icon name="stop" size={20} />{t('정지')}</button>
-        <button className="btn btn-lg btn-warn" disabled={busy || !['jam', 'fault', 'estop', 'init', 'idle'].includes(s)} title={t('알람 해제 + 컨베이어 위 물품 모두 제거')} onClick={() => run(() => api.control('reset'))}><Icon name="reset" size={20} />{t('리셋')}</button>
-        <button className="btn btn-lg btn-ghost" disabled={busy || s !== 'running'} onClick={() => run(() => api.control('release'))}><Icon name="release" size={20} />{t('방출')}</button>
-      </Perm>
-    </Card>
-  )
-}
-
+/* ------------------------------------------------------------------ recipe values */
 function RecipeCard({ snap }: { snap: Snapshot }) {
-  const t = useT()
-  const { busy, err, run } = useAction()
-  const [names, setNames] = useState<string[]>([snap.recipe])
-  useEffect(() => { api.profile().then((p) => setNames(Object.keys(p.recipes ?? {}))).catch(() => {}) }, [snap.recipe])
+  const { lang, t } = useI18n()
   const r = snap.recipe_cfg as Record<string, any>
   const hasZones = snap.sensors.some((x) => x.role === 'accel' || x.role === 'decel')
   const row = (k: string, v: string, h = k) => (
     <div className="kv border-b border-zinc-800/60 last:border-0"><HelpLabel k={h}>{t(k)}</HelpLabel><span>{v}</span></div>
   )
   return (
-    <Card title={t('레시피')} icon="recipe" className="flex-1">
-      <Perm perm="run"><Segmented value={snap.recipe} options={names.map((n) => ({ v: n, label: n }))} onChange={(n) => !busy && n !== snap.recipe && run(() => api.recipe(n))} /></Perm>
-      {err && <div className="mt-2"><ErrorBar err={err} /></div>}
-      <div className="mt-3">
+    <Card title={<>{t('레시피')}<span className="chip">{recipeName(snap.recipe, lang)}</span></>} icon="recipe">
+      <div className="grid gap-x-8 sm:grid-cols-2">
         {row('속도', `${r.speed_pct}%`)}
         {row('방향', t(r.direction === 'rev' ? '역' : '정'))}
         {row('잼 T/O', `${Number(r.jam_timeout_ms) / 1000}s`)}
@@ -115,7 +103,7 @@ function RecipeCard({ snap }: { snap: Snapshot }) {
 /** Lift conveyor: raise / lower the deck (idle or manual only). */
 function LiftCard({ snap }: { snap: Snapshot }) {
   const t = useT()
-  const { busy, err, run } = useAction()
+  const { busy, err, run } = useAction(true)
   const lift = snap.outputs.find((o) => o.kind === 'lift')
   const canMove = snap.state === 'idle' || snap.state === 'manual'
   const addIo = () => run(async () => {
@@ -151,7 +139,7 @@ function LiftCard({ snap }: { snap: Snapshot }) {
 
 function DivertCard({ snap }: { snap: Snapshot }) {
   const t = useT()
-  const { busy, err, run } = useAction()
+  const { busy, err, run } = useAction(true)
   const d = snap.divert
   const arm = snap.outputs.find((o) => o.kind === 'diverter')
   const queue = (snap.carriers ?? []).map((c, i) => ({ c, div: !!snap.routes?.[i] }))
@@ -198,7 +186,7 @@ function DivertCard({ snap }: { snap: Snapshot }) {
 const ROLE_DOT: Record<string, string> = { estop: 'red', overload: 'red', accel: 'sky', decel: 'violet', divert: 'pink' }
 
 function IoCard({ snap }: { snap: Snapshot }) {
-  const t = useT()
+  const { lang, t } = useI18n()
   const tip = useTip()
   const help = useHelp()
   const chip = (key: string, name: string, sub: string, on: boolean | null, color: string, desc?: string) => (
@@ -212,18 +200,18 @@ function IoCard({ snap }: { snap: Snapshot }) {
     </div>
   )
   return (
-    <Card className="xl:col-span-8" title={t('입출력')} icon="io">
+    <Card className="lg:col-span-8" title={t('입출력')} icon="io">
       <div className="grid gap-4 lg:grid-cols-2">
         <div>
           <div className="label mb-2">{t('센서 (DI)')}</div>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-            {snap.sensors.map((x) => chip(x.name, x.name, x.pos_mm != null ? `${x.role} · ${Math.round(x.pos_mm)}mm` : x.role, x.value, ROLE_DOT[x.role] ?? 'emerald', help(`role.${x.role}`)))}
+            {snap.sensors.map((x) => chip(x.name, roleName(x.role, lang), x.pos_mm != null ? `${x.name} · ${Math.round(x.pos_mm)}mm` : x.name, x.value, ROLE_DOT[x.role] ?? 'emerald', help(`role.${x.role}`)))}
           </div>
         </div>
         <div>
           <div className="label mb-2">{t('출력 (DO)')}</div>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-            {snap.outputs.map((x) => chip(x.name, x.name, x.kind, x.value, 'amber', help(`kind.${x.kind}`)))}
+            {snap.outputs.map((x) => chip(x.name, kindName(x.kind, lang), x.name, x.value, 'amber', help(`kind.${x.kind}`)))}
             {snap.outputs.length === 0 && <div className="sub">{t('액추에이터 없음')}</div>}
           </div>
         </div>
@@ -235,7 +223,7 @@ function IoCard({ snap }: { snap: Snapshot }) {
 function MotorCard({ snap }: { snap: Snapshot }) {
   const t = useT()
   return (
-    <Card className="xl:col-span-4" title={t('모터')} icon="motor"
+    <Card className="lg:col-span-4" title={t('모터')} icon="motor"
       actions={<span className="sub">{Object.entries(snap.drivers).map(([k, v]) => (
         <span key={k} className={`ml-2 inline-flex items-center gap-1 ${v ? 'text-emerald-400' : 'text-red-400'}`}><Dot on={v} color={v ? 'emerald' : 'red'} />{k}</span>
       ))}</span>}>
@@ -271,7 +259,7 @@ function RobotPanel({ snap }: { snap: Snapshot }) {
   const can = useCan()
   const r = snap.robot!
   return (
-    <Card className="xl:col-span-12" title={t('로봇 연계')} icon="robot"
+    <Card className="lg:col-span-12" title={t('로봇 연계')} icon="robot"
       actions={<span className="sub">{t('픽')} {r.stats.picks} · {t('플레이스')} {r.stats.places}{r.stats.timeouts > 0 && <span className="text-amber-400"> · {t('타임아웃')} {r.stats.timeouts}</span>}</span>}>
       <div className="flex flex-wrap items-center gap-3">
         {r.task ? (
@@ -305,7 +293,7 @@ function LinkPanel({ snap }: { snap: Snapshot }) {
     </div>
   )
   return (
-    <Card className="xl:col-span-12" title={t('앞/뒤 컨베이어 연계')} icon="link"
+    <Card className="lg:col-span-12" title={t('앞/뒤 컨베이어 연계')} icon="link"
       actions={<>
         <span className={`chip ${l.mqtt ? '!text-emerald-300' : ''}`}><Dot on={l.mqtt} />{t(l.mqtt ? 'MQTT 연결' : 'MQTT 미연결')}</span>
         <span className="sub">{t('인계 수신')} {l.stats.handoffs_in} · {t('인계 송출')} {l.stats.handoffs_out}{l.stats.handoff_timeouts > 0 && <span className="text-amber-400"> · {t('타임아웃')} {l.stats.handoff_timeouts}</span>}</span>

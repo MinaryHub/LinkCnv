@@ -152,6 +152,16 @@ class MotorCfg(BaseModel):
     freq_scale: float = Field(100.0, description="register units per Hz (e.g. 100 => 0.01Hz)")
     max_hz: float = 60.0
 
+    @property
+    def by_contacts(self) -> bool:
+        """RUN/DIR contacts only (relay, MDR card) - no bus commands to a drive."""
+        return self.analog is None and self.run_do is not None and "cmd" not in self.regs
+
+    @property
+    def fixed_speed(self) -> bool:
+        """No speed reference reaches the motor: it is either on or off."""
+        return self.type != "sim" and self.by_contacts and self.pwm_ch is None
+
     def surface_speed_mm_s(self) -> float | None:
         """Belt/roller surface speed at 100% (max_rpm), or None if geometry unknown."""
         if not self.pulley_dia_mm:
@@ -168,7 +178,8 @@ class Recipe(BaseModel):
     stop_at_exit: bool = Field(False, description="stop motor when item reaches exit (accumulate)")
     idle_stop_ms: int = Field(0, description="stop motor after N ms with no item (0 = run continuously)")
     accel_speed_pct: float = Field(100, ge=0, le=100, description="speed after an accel sensor detects an item")
-    decel_speed_pct: float = Field(30, ge=0, le=100, description="speed after a decel sensor detects an item, until it leaves the exit")
+    decel_speed_pct: float = Field(
+        30, ge=0, le=100, description="speed after a decel sensor detects an item, until it leaves the exit")
     # routing (diverter / tilt): decided per item when it enters, applied at the divert sensor
     divert_mode: Literal["off", "all", "alternate", "pattern", "command"] = Field(
         "off", description="off: always straight | all: divert every item | alternate: every 2nd item | "

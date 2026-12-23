@@ -101,6 +101,15 @@ class _ModbusBase(Driver):
         self._motors[m.name] = MotorStatus()
 
     async def motor_run(self, m: MotorCfg, direction: str, speed_pct: float) -> None:
+        if m.by_contacts:                          # relay / MDR card on remote I/O coils
+            st = self._motors.setdefault(m.name, MotorStatus())
+            if m.dir_do is not None:
+                if st.running and st.direction != direction:
+                    await self.write_do(m.run_do, False)   # never flip direction under RUN
+                await self.write_do(m.dir_do, direction == "rev")
+            await self.write_do(m.run_do, speed_pct > 0)
+            st.running, st.direction, st.speed_pct = speed_pct > 0, direction, speed_pct
+            return
         hz = m.max_hz * max(0.0, min(100.0, speed_pct)) / 100
         await self._wr(m, "freq", round(hz * m.freq_scale))
         await self._wr(m, "cmd", m.cmd_words["rev" if direction == "rev" else "fwd"])
@@ -108,13 +117,18 @@ class _ModbusBase(Driver):
         st.running, st.direction, st.speed_pct = speed_pct > 0, direction, speed_pct
 
     async def motor_stop(self, m: MotorCfg) -> None:
+        if m.by_contacts:
+            await self.write_do(m.run_do, False)
+            st = self._motors.setdefault(m.name, MotorStatus())
+            st.running, st.speed_pct = False, 0
+            return
         await self._wr(m, "cmd", m.cmd_words["stop"])
         st = self._motors.setdefault(m.name, MotorStatus())
         st.running, st.speed_pct = False, 0
 
     async def motor_reset(self, m: MotorCfg) -> None:
         # some drives (e.g. Delta) take reset on a separate register: regs.reset
-        if "reset" in m.cmd_words:
+        if "reset" in m.cmd_words and not m.by_contacts:
             await self._wr(m, "reset" if "reset" in m.regs else "cmd", m.cmd_words["reset"])
 
     async def motor_status(self, m: MotorCfg) -> MotorStatus:

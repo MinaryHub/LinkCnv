@@ -186,5 +186,5 @@ class CanopenDriver(Driver):
                 self._do_cache[sub] = 0
             except Exception:  # noqa: BLE001
                 pass
-        for m_name, (run, _t) in list(self._want.items()):
+        for m_name, (_run, _t) in list(self._want.items()):
             self._want[m_name] = (False, 0)

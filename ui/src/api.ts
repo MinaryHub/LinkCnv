@@ -4,6 +4,9 @@ export type Snapshot = {
   recipe: string
   recipe_cfg: Record<string, unknown>
   sensors: { name: string; role: string; kind?: string | null; di?: number; driver?: string; pos_mm?: number | null; value: boolean | null }[]
+  readiness?: { id: string; ok: boolean; blocking: boolean; detail: string }[]
+  hold?: 'downstream' | 'stop_at_exit' | 'delay' | null
+  speed?: { override: number; effective_pct: number; adjustable: boolean }
   zone?: 'normal' | 'accel' | 'decel'
   divert?: { enabled: boolean; has_sensor: boolean; pos_mm: number; mode: string; pending: boolean | null; active: boolean; last: string | null }
   outputs: { name: string; kind: string; value: boolean }[]
@@ -33,7 +36,7 @@ export type Snapshot = {
   sim: SimSnap | null
   ts: number
 }
-export type Alarm = { code: string; message: string; severity: string; ts: number; active: boolean; acked: boolean }
+export type Alarm = { code: string; message: string; severity: string; ts: number; active: boolean; acked: boolean; detail?: Record<string, any> }
 export type Profile = Record<string, any>
 export type SimItem = { id: string; pos_mm: number; len_mm: number; width_mm: number; height_mm: number; weight_kg: number; color: string; branch_mm?: number | null }
 export type ItemSize = { len_mm: number; width_mm: number; height_mm: number; weight_kg: number; color: string }
@@ -46,6 +49,11 @@ export type SensorRoleMeta = { id: string; label: string; label_en: string; desc
 export type MotorTypeMeta = {
   id: string; label: string; label_en: string; desc: string; drivers: string[]; fields: string[]; reg_keys: string[]
   defaults: Record<string, any>; vendors: { id: string; label: string; values: Record<string, any> }[]
+}
+export type WizardResult = {
+  ok: boolean; profile: Profile; issues: LintIssue[]; notes: string[]
+  wiring: { what: string; where: string; name: string }[]
+  speed: { pct: number; m_min: number; max_m_min: number }
 }
 export type AnalogDeviceMeta = { id: string; label: string; drivers: string[]; defaults: Record<string, any>; hint: string }
 export type Presets = {
@@ -61,7 +69,9 @@ async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = {}
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   if (_token) headers['Authorization'] = `Bearer ${_token}`
-  const r = await fetch(url, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined })
+  // a command that can't be delivered must fail visibly, not hang
+  const signal = AbortSignal.timeout(url.startsWith('/api/control') ? 5000 : 20000)
+  const r = await fetch(url, { method, headers, signal, body: body !== undefined ? JSON.stringify(body) : undefined })
   if (!r.ok) {
     let msg = r.statusText
     try { const j = await r.json(); msg = typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail) } catch { /* ignore */ }
@@ -73,10 +83,12 @@ async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
 export const api = {
   status: () => req<Snapshot>('GET', '/api/status'),
   control: (a: 'start' | 'stop' | 'reset' | 'manual' | 'auto' | 'release') => req('POST', `/api/control/${a}`),
-  jog: (b: { motor?: string; direction: string; speed_pct: number; run: boolean }) => req('POST', '/api/control/jog', b),
+  jog: (b: { motor?: string; direction: string; speed_pct: number; run: boolean; ttl_ms?: number }) => req('POST', '/api/control/jog', b),
   recipe: (name: string) => req('POST', '/api/control/recipe', { name }),
   lift: (up: boolean) => req('POST', '/api/control/lift', { up }),
   route: (divert: boolean | null) => req('POST', '/api/control/route', { divert }),
+  speed: (pct: number) => req('POST', '/api/control/speed', { pct }),
+  wizard: (a: Record<string, unknown>) => req<WizardResult>('POST', '/api/config/wizard', a),
   setDo: (name: string, value: boolean) => req('POST', `/api/io/do/${name}`, { value }),
   ack: (code: string) => req('POST', `/api/alarms/${code}/ack`),
   events: (limit = 200) => req<{ id: number; ts: number; kind: string; data: any }[]>('GET', `/api/events?limit=${limit}`),

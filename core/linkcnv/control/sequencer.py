@@ -7,6 +7,9 @@ Rules (all driven by recipe + sensor roles, no conveyor-specific code):
        - else: release after release_delay_ms (Phase 2: wait downstream Ready)
   * Jam: an item entered but exit not seen within jam_timeout_ms -> JAM
   * Jam: exit sensor blocked for jam_timeout_ms while motor running (item stuck) -> JAM
+    Jam timers run on *belt time*: they only advance while the belt is commanded to move and
+    slow down with it, so accumulation, waiting for the neighbour or a reduced speed can't
+    produce a false jam.
   * idle_stop_ms > 0: stop motor if no items present for that long
   * Speed zones (optional accel / decel role sensors):
        - accel sensor rising edge -> run at accel_speed_pct
@@ -50,7 +53,9 @@ class Sequencer:
     downstream_ready: object = None   # callable() -> bool (Phase 2)
     _prev_entry: bool = False
     _prev_exit: bool = False
-    _in_transit: list[float] = field(default_factory=list)  # entry timestamps
+    _in_transit: list[float] = field(default_factory=list)  # belt time at entry, per item
+    _belt_t: float = 0.0           # belt time (s): wall time scaled by commanded / recipe speed
+    _last_step: float | None = None
     _exit_since: float | None = None
     _exit_arrived_at: float | None = None
     _last_item_seen: float = field(default_factory=time.monotonic)
@@ -75,6 +80,7 @@ class Sequencer:
     _alt_n: int = 0
 
     def reset(self) -> None:
+        self._last_step = None
         self._in_transit.clear()
         self._exit_since = None
         self._exit_arrived_at = None
@@ -124,15 +130,20 @@ class Sequencer:
 
     def step(self, entry: bool | None, exit_: bool | None, motor_running: bool,
              accel: bool | None = None, decel: bool | None = None,
-             divert: bool | None = None) -> SeqOutputs:
+             divert: bool | None = None, belt_rate: float = 1.0) -> SeqOutputs:
+        """`belt_rate`: commanded speed / recipe speed of the last cycle (0..1)."""
         r: Recipe = self.profile.recipe
         now = time.monotonic()
+        if motor_running and self._last_step is not None:
+            self._belt_t += (now - self._last_step) * max(0.0, min(1.0, belt_rate))
+        self._last_step = now
+        belt = self._belt_t
         out = SeqOutputs(direction=r.direction, speed_pct=r.speed_pct)
 
         # --- entry edge
         if entry is not None:
             if entry and not self._prev_entry:
-                self._in_transit.append(now)
+                self._in_transit.append(belt)
                 cid = self.pending_carrier or f"C{int(time.time()*1000)%1000000}"
                 self.carriers.append(cid)
                 self.routes.append(self._decide_route(cid))
@@ -195,7 +206,7 @@ class Sequencer:
                     self._div_idx -= 1
                 self.exit_carrier = self.carriers.pop(0) if self.carriers else None
                 self._exit_arrived_at = now
-                self._exit_since = now
+                self._exit_since = belt
                 self._holding = r.stop_at_exit or r.release_delay_ms > 0 or self._ds_blocked()
             if not exit_ and self._prev_exit:
                 # item left the exit sensor
@@ -219,16 +230,16 @@ class Sequencer:
                     if r.stop_at_exit or self._ds_blocked():
                         out.motor_run = False
                     # while intentionally holding, don't count as jam
-                    self._exit_since = now
+                    self._exit_since = belt
 
             # stuck at exit while running (not holding) -> jam
             if exit_ and not self._holding and motor_running and self._exit_since is not None:
-                if (now - self._exit_since) * 1000 > r.jam_timeout_ms:
+                if (belt - self._exit_since) * 1000 > r.jam_timeout_ms:
                     out.jam = "exit_blocked"
 
         # --- in-transit timeout
         if exit_ is not None and self._in_transit and motor_running:
-            if (now - self._in_transit[0]) * 1000 > r.jam_timeout_ms:
+            if (belt - self._in_transit[0]) * 1000 > r.jam_timeout_ms:
                 out.jam = "transit_timeout"
 
         # --- idle stop
@@ -241,7 +252,8 @@ class Sequencer:
             self._accel_n = max(0, self._accel_n - 1)
         if exit_fall:
             self._decel_n = max(0, self._decel_n - 1)
-        if entry is not None and not self._in_transit and not exit_ and not entry                 and not accel and not decel and not divert:
+        if entry is not None and not self._in_transit and not exit_ and not entry \
+                and not accel and not decel and not divert:
             self._accel_n = self._decel_n = 0       # belt empty: drop stale zone state
         self.zone = "decel" if self._decel_n else "accel" if self._accel_n else "normal"
         out.zone = self.zone

@@ -175,20 +175,32 @@ async def test_opcua_server(sim_profile):
         from asyncua import Client
         async with Client("opc.tcp://127.0.0.1:14840/linkcnv/") as cli:
             idx = await cli.get_namespace_index("http://linkcnv.local")
-            root = await cli.nodes.objects.get_child([f"{idx}:LinkCnv"])
-            state = await root.get_child([f"{idx}:State"])
+
+            async def child(node, *names):          # works with asyncua 1.x .. 3.x
+                for name in names:
+                    for c2 in await node.get_children():
+                        if (await c2.read_browse_name()).Name == name:
+                            node = c2
+                            break
+                    else:
+                        raise AssertionError(f"no node {name}")
+                return node
+
+            assert idx
+            root = await child(cli.nodes.objects, "LinkCnv")
+            state = await child(root, "State")
             assert await wait_for(lambda: True)  # allow one sync
             await asyncio.sleep(0.4)
             assert await state.read_value() == "idle"
             # call Start() method
-            start = await root.get_child([f"{idx}:Start"])
-            ok = await root.call_method(start)
-            assert ok is True
+            start = await child(root, "Start")
+            ok = await root.call_method(start.nodeid)
+            assert ok in (True, [True])                 # asyncua 3 returns a list
             await asyncio.sleep(0.4)
             assert await state.read_value() == "running"
-            motors = await root.get_child([f"{idx}:Motors", f"{idx}:main", f"{idx}:Running"])
+            motors = await child(root, "Motors", "main", "Running")
             assert await motors.read_value() is True
-            stop = await root.get_child([f"{idx}:Stop"])
-            assert await root.call_method(stop) is True
+            stop = await child(root, "Stop")
+            assert await root.call_method(stop.nodeid) in (True, [True])
     finally:
         await c.stop()

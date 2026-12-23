@@ -1,8 +1,6 @@
 """Accel / decel speed zones and positioned sensors."""
 import asyncio
 
-import pytest
-
 from linkcnv.config.schema import SensorCfg, SensorRole
 from linkcnv.control import Controller
 from linkcnv.control.sequencer import Sequencer

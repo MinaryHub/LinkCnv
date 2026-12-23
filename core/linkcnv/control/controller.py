@@ -57,13 +57,15 @@ class Controller:
         self.motors: dict[str, MotorStatus] = {}
         self._motor_cmd: dict[str, tuple[bool, str, float]] = {}   # last applied (run, dir, pct)
         self._manual_motor: dict[str, tuple[str, float]] = {}
+        self._jog_until: dict[str, float] = {}         # dead-man deadline per jogged motor
+        self.speed_override = 100.0                    # % of the recipe speed (operator, not saved)
         self._analog_st: dict[str, MotorStatus] = {}   # motors driven by an analog reference
         self._task: asyncio.Task | None = None
         self._stop = asyncio.Event()
         self.last_loop_ts = time.monotonic()
         self.loop_ms = 0.0
         self.hal_errors = 0
-        self._debounce: dict[str, tuple[bool, float]] = {}
+        self._debounce: dict[str, float] = {}          # sensor -> when the new level was first seen
         self.started_at = time.time()
         self.alarms.on_raise = lambda a: self.on_event("alarm", a.to_dict())
         self.alarms.on_clear = lambda a: self.on_event("alarm_clear", a.to_dict())
@@ -145,6 +147,13 @@ class Controller:
         self.profile = profile
         self.seq = Sequencer(profile)
         self.sm = StateMachine()
+        self.speed_override = 100.0
+        self._clear_jog()
+        # state belonging to the old I/O list must not leak into the new one
+        self.sensors.clear()
+        self._debounce.clear()
+        self.motors.clear()
+        self._analog_st.clear()
         self.alarms.clear_all()
         await self.start()
 
@@ -163,17 +172,22 @@ class Controller:
         if n == "start":
             if self.alarms.has_blocking():
                 raise RuntimeError("active alarms - reset first")
+            dead = [k for k, d in self.drivers.items() if not d.connected]
+            if dead:
+                raise RuntimeError(f"I/O not connected: {', '.join(dead)}")
             if self.sm.fire(Event.start) is None:
                 raise RuntimeError(f"cannot start from {self.sm.state}")
             self.seq.reset()
         elif n == "stop":
-            if self.sm.state == State.manual:
-                self._manual_motor.clear()
-            elif self.sm.fire(Event.stop) is None:
-                raise RuntimeError(f"cannot stop from {self.sm.state}")
+            # stop is always accepted: pressing it when nothing moves is not an error
+            self._clear_jog()
+            if self.sm.state == State.running:
+                self.sm.fire(Event.stop)
         elif n == "reset":
             if self.sm.state == State.estop and self._estop_active():
                 raise RuntimeError("E-Stop still active")
+            self._clear_jog()
+            await self._reopen_drivers()
             for m in self.profile.motors:
                 drv = self.drivers[m.driver]
                 if drv.connected:
@@ -194,10 +208,11 @@ class Controller:
             elif self.sm.state == State.init:
                 self.sm.fire(Event.ready)
         elif n == "manual":
+            self._clear_jog()          # never resume a jog left over from before
             if self.sm.fire(Event.manual) is None:
                 raise RuntimeError(f"cannot enter manual from {self.sm.state}")
         elif n == "auto":
-            self._manual_motor.clear()
+            self._clear_jog()
             if self.sm.fire(Event.auto) is None:
                 raise RuntimeError(f"cannot leave manual from {self.sm.state}")
         elif n == "jog":
@@ -206,8 +221,15 @@ class Controller:
             motor = a.get("motor") or (self.profile.motors[0].name if self.profile.motors else None)
             if motor is None:
                 raise RuntimeError("no motors")
+            if motor not in {m.name for m in self.profile.motors}:
+                raise RuntimeError(f"unknown motor {motor}")
+            self._jog_until.pop(motor, None)
             if a.get("run", True):
-                self._manual_motor[motor] = (a.get("direction", "fwd"), float(a.get("speed_pct", 30)))
+                pct = max(0.0, min(100.0, float(a.get("speed_pct", 30))))
+                self._manual_motor[motor] = (a.get("direction", "fwd"), pct)
+                if a.get("ttl_ms"):
+                    # dead-man: the client must repeat the jog within ttl_ms or the motor stops
+                    self._jog_until[motor] = time.monotonic() + float(a["ttl_ms"]) / 1000
             else:
                 self._manual_motor.pop(motor, None)
         elif n == "set_do":
@@ -221,6 +243,11 @@ class Controller:
             if name not in self.profile.recipes:
                 raise RuntimeError(f"unknown recipe {name}")
             self.profile.active_recipe = name
+            self.speed_override = 100.0
+        elif n == "speed":
+            # live trim on top of the recipe; back to 100 % on recipe change / restart
+            self.speed_override = max(20.0, min(150.0, float(a["pct"])))
+            return {"speed_override": self.speed_override, "speed_pct": self.effective_speed()}
         elif n == "carrier":
             # upper level / barcode reader: id for the next item entering (or item already at exit)
             cid = str(a["id"])
@@ -330,9 +357,11 @@ class Controller:
                 self.hal_errors += 1
                 if self.hal_errors >= 5:
                     self._fault("HAL_IO", f"I/O bus error: {e}")
+                    await self._safe_stop()
             except Exception as e:
                 log.exception("control loop error")
                 self._fault("LOOP", f"internal error: {e}")
+                await self._safe_stop()
             self.last_loop_ts = time.monotonic()
             self.loop_ms = (self.last_loop_ts - t0) * 1000
             await asyncio.sleep(max(0.0, period - (self.last_loop_ts - t0)))
@@ -355,13 +384,17 @@ class Controller:
                 self._fault(f"MOTOR_{name}", f"motor {name} fault code {st.fault_code}")
 
         st = self.sm.state
+        if st != State.manual:
+            self._clear_jog()
         if st == State.running:
             entry = self._role_value(SensorRole.entry)
             exit_ = self._role_value(SensorRole.exit)
-            running = any(self._motor_cmd.get(m.name, (False,))[0] for m in self.profile.motors)
+            cmds = [self._motor_cmd.get(m.name, (False, "fwd", 0.0)) for m in self.profile.motors]
+            running = any(x[0] for x in cmds)
+            rate = max((x[2] for x in cmds if x[0]), default=0.0) / max(1.0, self.profile.recipe.speed_pct)
             out = self.seq.step(entry, exit_, running,
                                 self._role_value(SensorRole.accel), self._role_value(SensorRole.decel),
-                                self._role_value(SensorRole.divert))
+                                self._role_value(SensorRole.divert), belt_rate=rate)
             if out.jam:
                 self.sm.fire(Event.jam)
                 self.alarms.raise_("JAM", f"Jam detected ({out.jam})", "error", reason=out.jam)
@@ -369,13 +402,18 @@ class Controller:
                 await self._all_motors_stop()
             else:
                 for m in self.profile.motors:
-                    await self._motor(m.name, out.motor_run, out.direction, out.speed_pct)
+                    await self._motor(m.name, out.motor_run, out.direction,
+                                      min(100.0, out.speed_pct * self.speed_override / 100))
                 for a in self.profile.actuators:
                     if a.kind == "stopper":
                         await self._write_do(a.name, out.stopper)
                     elif a.kind == "diverter" and self.profile.sensors_by_role(SensorRole.divert):
                         await self._write_do(a.name, out.divert)
         elif st == State.manual:
+            now = time.monotonic()
+            for name in [k for k, until in self._jog_until.items() if now > until]:
+                self._jog_until.pop(name)
+                self._manual_motor.pop(name, None)
             for m in self.profile.motors:
                 if m.name in self._manual_motor:
                     d, pct = self._manual_motor[m.name]
@@ -387,6 +425,11 @@ class Controller:
             if st in (State.estop, State.fault):
                 for a in self.profile.actuators:
                     await self._write_do(a.name, False)
+        # run lamps follow the state; in manual mode they belong to the person
+        if self.sm.state != State.manual:
+            for a in self.profile.actuators:
+                if a.kind == "lamp":
+                    await self._write_do(a.name, self.sm.state == State.running)
         # neighbour handshake runs after the sequencer so it sees this cycle's holding/carrier state
         if self.link:
             await self.link.step()
@@ -396,6 +439,79 @@ class Controller:
             await self.diag.sample(self.motors, self.loop_ms)
 
     # ------------------------------------------------------------ helpers
+    def _clear_jog(self) -> None:
+        self._manual_motor.clear()
+        self._jog_until.clear()
+
+    async def _safe_stop(self) -> None:
+        """I/O failed: stop every motor / output that can still be reached, one by one, so a
+        dead sensor bus never leaves a drive on another bus running."""
+        for m in self.profile.motors:
+            try:
+                await self._motor(m.name, False, "fwd", 0)
+            except Exception as e:  # noqa: BLE001
+                log.warning("safe stop: motor %s: %s", m.name, e)
+        for a in self.profile.actuators:
+            try:
+                await self._write_do(a.name, False)
+            except Exception as e:  # noqa: BLE001
+                log.warning("safe stop: output %s: %s", a.name, e)
+
+    async def _reopen_drivers(self) -> None:
+        """Reset also reconnects I/O that was offline (cable plugged in later, device powered up)."""
+        dead = []
+        for d in self.drivers.values():
+            if d.connected:
+                continue
+            try:
+                await asyncio.wait_for(d.open(), timeout=2)
+                for m in self.profile.motors:
+                    if m.driver == d.name:
+                        await d.motor_setup(m)
+                        self._motor_cmd.pop(m.name, None)
+            except Exception as e:  # noqa: BLE001
+                dead.append(f"{d.name} ({str(e) or 'timeout'})")
+        if dead:
+            raise RuntimeError(f"I/O not connected: {', '.join(dead)}")
+
+    def effective_speed(self) -> float:
+        return round(min(100.0, self.profile.recipe.speed_pct * self.speed_override / 100), 1)
+
+    def speed_adjustable(self) -> bool:
+        return any(not m.fixed_speed for m in self.profile.motors)
+
+    def hold_reason(self) -> str | None:
+        """Why an item is waiting at the exit: downstream | stop_at_exit | delay | None."""
+        if self.sm.state != State.running or not self.seq.holding:
+            return None
+        if self.seq._ds_blocked():
+            return "downstream"
+        return "stop_at_exit" if self.profile.recipe.stop_at_exit else "delay"
+
+    def readiness(self) -> list[dict]:
+        """Pre-start checklist for the operator UI: [{id, ok, blocking, detail}]."""
+        out: list[dict] = []
+
+        def add(cid: str, ok: bool, detail: str = "", blocking: bool = True) -> None:
+            out.append({"id": cid, "ok": bool(ok), "blocking": blocking, "detail": detail})
+
+        dead = [k for k, d in self.drivers.items() if not d.connected]
+        add("io", not dead and self.hal_errors < 5, ", ".join(dead))
+        if self.profile.sensors_by_role(SensorRole.estop):
+            add("estop", not self._estop_active())
+        ovl = [s.name for s in self.profile.sensors_by_role(SensorRole.overload)
+               if self.sensors.get(s.name)]
+        if self.profile.sensors_by_role(SensorRole.overload):
+            add("overload", not ovl, ", ".join(ovl))
+        bad = [k for k, st in self.motors.items() if st.fault]
+        add("motor", bool(self.profile.motors) and not bad, ", ".join(bad))
+        add("alarms", not self.alarms.has_blocking(),
+            ", ".join(a.code for a in self.alarms.active.values()
+                      if a.severity in ("error", "critical")))
+        if self.link and self.profile.handshake.downstream.mode != "none":
+            add("downstream", self.link.downstream_ready(), blocking=False)
+        return out
+
     async def _read_sensors(self) -> None:
         by_drv: dict[str, list] = {}
         for s in self.profile.sensors:
@@ -410,16 +526,17 @@ class Controller:
                 v = raw[s.di]
                 if s.nc:
                     v = not v
-                # debounce
-                prev, since = self._debounce.get(s.name, (v, now))
-                if v != prev:
-                    if (now - since) * 1000 >= s.debounce_ms or s.name not in self.sensors:
-                        self._debounce[s.name] = (v, now)
-                        self.sensors[s.name] = v
-                    # else keep old value until stable
-                else:
-                    self._debounce[s.name] = (v, since)
-                    self.sensors.setdefault(s.name, v)
+                # debounce: a new level must stay for debounce_ms before it is accepted.
+                # Pressing E-Stop is the exception - it acts on the first sample.
+                if s.name not in self.sensors or v == self.sensors[s.name] \
+                        or (s.role == SensorRole.estop and v):
+                    self.sensors[s.name] = v
+                    self._debounce.pop(s.name, None)
+                    continue
+                since = self._debounce.setdefault(s.name, now)
+                if (now - since) * 1000 >= s.debounce_ms:
+                    self.sensors[s.name] = v
+                    del self._debounce[s.name]
 
     async def _read_motors(self) -> None:
         for m in self.profile.motors:
@@ -562,6 +679,10 @@ class Controller:
                          "driver": s.driver, "pos_mm": p.sensor_pos_mm(s),
                          "value": self.sensors.get(s.name)}
                         for s in p.sensors],
+            "readiness": self.readiness(),
+            "hold": self.hold_reason(),
+            "speed": {"override": self.speed_override, "effective_pct": self.effective_speed(),
+                      "adjustable": self.speed_adjustable()},
             "zone": self.seq.zone,
             "divert": {
                 "enabled": p.has_diverter,
@@ -608,7 +729,6 @@ def default_bus_factory(profile: Profile) -> MqttBus | None:
     host = os.environ.get("LINKCNV_MQTT_HOST") or (m.host if m.enabled else None)
     if not host:
         return None
-    base = f"{m.base_topic}/{profile.module.id}"
     return PahoBus(host, int(os.environ.get("LINKCNV_MQTT_PORT", m.port)), client_id=f"linkcnv-{profile.module.id}",
                    username=m.username, password=m.password,
                    will=(f"{m.base_topic}/discovery/{profile.module.id}", {"id": profile.module.id, "online": False}))

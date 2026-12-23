@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 from httpx import ASGITransport, AsyncClient
 
@@ -49,7 +51,7 @@ async def test_templates_and_events(client):
     r = await client.get("/api/config/profiles/roller_zone_tcp.yaml")
     assert r.json()["module"]["type"] == "roller"
     await client.post("/api/control/start")
-    import asyncio; await asyncio.sleep(0.7)
+    await asyncio.sleep(0.7)
     ev = (await client.get("/api/events")).json()
     assert any(e["kind"] == "command" for e in ev)
 

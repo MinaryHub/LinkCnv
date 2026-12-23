@@ -12,7 +12,7 @@ export default function Line() {
   const [line, setLine] = useState<LineSnap | null>(null)
   const [fleet, setFleet] = useState<FleetState | null>(null)
   const [unavailable, setUnavailable] = useState(false)
-  const { busy, err, run } = useAction()
+  const { busy, err, run } = useAction(true)
 
   useEffect(() => {
     const load = () => {
