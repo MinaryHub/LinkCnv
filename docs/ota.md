@@ -2,7 +2,7 @@
 
 ## 개요
 - 앱은 Docker 이미지(`ghcr.io/<org>/linkcnv:<tag>`)로 배포. 태그는 `/etc/linkcnv/version.env` 에 기록.
-- 호스트의 `linkcnv-updater`(systemd)가 매니페스트를 확인하고 이미지 교체·헬스체크·롤백을 수행. 앱 컨테이너는 unix socket(`/run/linkcnv/updater.sock`)으로 status/check/apply/rollback 만 요청.
+- 호스트의 `linkcnv-updater`(systemd)가 매니페스트를 확인하고 이미지 교체·헬스체크·롤백을 수행. 앱 컨테이너는 unix socket(`/run/linkcnv/updater.sock`)으로 status/check/apply/rollback/switch 만 요청.
 - 설정(`/var/lib/linkcnv/data`)·이벤트 DB는 볼륨에 있어 업데이트와 무관하게 유지.
 
 ## 릴리스 발행 순서
@@ -18,7 +18,7 @@
 1. `core/linkcnv/__init__.py` 와 `core/pyproject.toml` 의 버전을 올리고 `CHANGELOG.md` 에 `## <버전>` 항목을 쓴다(테스트가 일치를 확인).
 2. `main` 의 CI 가 통과한 뒤 장비 한 대에서 시험한다.
 3. GitHub Release 를 태그 `v<버전>` 으로 발행한다. 태그와 버전이 다르거나 `OTA_PRIV_KEY` 가 없으면 이미지를 올리기 전에 중단된다.
-4. 릴리스에 첨부된 `manifest.json` 과 `manifest.json.sig` 를 업데이트 서버의 `linkcnv/stable/` 에 올린다. 이때부터 장비의 업데이트 화면에 새 버전이 보인다.
+4. 릴리스에 첨부된 `manifest.json` 과 `manifest.json.sig` 를 업데이트 서버의 `linkcnv/stable/` 에 올린다. 이때부터 장비의 버전 관리 → 프로그램 화면에 새 버전이 보인다.
 
 ## 매니페스트
 ```
@@ -35,7 +35,8 @@ https://<server>/linkcnv/stable/manifest.json.sig     # base64 ed25519 서명
 2. `apply`: `docker pull` → `version.env` 갱신(이전 태그 보존) → `docker compose up -d core`
 3. 헬스체크: `/api/health` 가 `ok:true` 3회 연속(최대 90s) → 성공, 이전 이미지 prune
 4. 실패 → 이전 태그로 `compose up` (자동 롤백). 업데이트 도중 전원 차단 → 부팅 시 `--recover` 가 pending 상태를 보고 헬스체크 후 필요 시 롤백
-5. UI 업데이트 화면에서 수동 롤백 가능(`LINKCNV_PREV_TAG`)
+5. UI 버전 관리 → 프로그램에서 설치 이력을 보고 이전 버전으로 바꿀 수 있다(`switch`). 이 장비에서 헬스체크를 통과한 적이 있는 버전만 고를 수 있고, 실패하면 바꾸기 전 버전으로 돌아온다. 인터넷이 없으면 장비에 남아 있는 이미지를 쓴다
+6. 운전/수동 중에는 apply/rollback/switch 를 거절한다(409)
 
 ## 개발 모드
 updater 없이 실행하면 `/api/ota/status` 가 `available_updater:false` 를 반환하고 UI에 안내가 표시된다.

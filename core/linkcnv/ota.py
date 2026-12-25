@@ -8,6 +8,7 @@ Protocol (newline JSON over unix socket, default /run/linkcnv/updater.sock):
   {"op":"check"}  -> same as status after refreshing manifest
   {"op":"apply"}  -> {"ok":true,"started":true}
   {"op":"rollback"} -> {"ok":true}
+  {"op":"switch","tag":"0.5.0"} -> {"ok":true,"started":true}   (only versions from the history)
 """
 from __future__ import annotations
 
@@ -24,14 +25,14 @@ class OtaClient:
     def __init__(self, sock: str = SOCK):
         self.sock = sock
 
-    async def _call(self, op: str) -> dict:
+    async def _call(self, op: str, **kw) -> dict:
         try:
             r, w = await asyncio.wait_for(asyncio.open_unix_connection(self.sock), timeout=1)
         except (TimeoutError, OSError):
             return {"available_updater": False, "current": __version__,
                     "message": "updater service not running (dev mode)"}
         try:
-            w.write((json.dumps({"op": op}) + "\n").encode())
+            w.write((json.dumps({"op": op, **kw}) + "\n").encode())
             await w.drain()
             line = await asyncio.wait_for(r.readline(), timeout=30)
             res = json.loads(line or b"{}")
@@ -48,13 +49,18 @@ class OtaClient:
         return await self._call("check")
 
     async def apply(self) -> dict:
-        res = await self._call("apply")
-        if not res.get("available_updater"):
-            raise RuntimeError("updater not available")
-        return res
+        return self._ok(await self._call("apply"))
 
     async def rollback(self) -> dict:
-        res = await self._call("rollback")
+        return self._ok(await self._call("rollback"))
+
+    async def switch(self, tag: str) -> dict:
+        return self._ok(await self._call("switch", tag=tag))
+
+    @staticmethod
+    def _ok(res: dict) -> dict:
         if not res.get("available_updater"):
             raise RuntimeError("updater not available")
+        if res.get("error"):
+            raise RuntimeError(res["error"])
         return res

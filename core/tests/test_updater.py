@@ -107,12 +107,27 @@ def test_update_starts_the_released_image(device):
     assert running(d) == "ghcr.io/old/linkcnv:0.4.0"
 
 
+async def test_program_history_and_switch(device):
+    _up, u, d, _files, _bad = device
+    assert [(h["tag"], h["action"]) for h in u.status()["history"]] == [("0.4.0", "install")]
+    u.check()
+    u._apply_blocking(u.manifest["image"], u.manifest["tag"])
+    assert u.status()["history"][0]["notes"] == "메모"
+    with pytest.raises(RuntimeError, match="never ran"):
+        await u.switch("evil")
+    with pytest.raises(RuntimeError, match="already running"):
+        await u.switch(__version__)
+    u._apply_blocking(u.known()["0.4.0"], "0.4.0", "switch")
+    assert running(d) == "ghcr.io/old/linkcnv:0.4.0" and u.status()["history"][0]["action"] == "switch"
+
+
 def test_unhealthy_version_is_rolled_back(device):
     _up, u, d, _files, bad = device
     bad.add(__version__)
     u.check()
     u._apply_blocking(u.manifest["image"], u.manifest["tag"])
     assert running(d) == "ghcr.io/old/linkcnv:0.4.0" and "rolled back" in u.state["last_result"]
+    assert __version__ not in u.known()                 # a version that failed can't be picked
 
 
 def test_tampered_manifest_is_refused(device):

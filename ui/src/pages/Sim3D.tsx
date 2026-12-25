@@ -3,7 +3,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Profile, Snapshot } from '../api'
 import { api } from '../api'
-import { Perm, useCan } from '../auth'
+import { useCan } from '../auth'
+import { confirmDialog } from '../dialog'
+import { Icon } from '../icons'
+import { OperatorPanel } from '../OperatorPanel'
 import { ErrorBar, StateBadge, useAction } from '../components'
 import { useT } from '../i18n'
 import { ConveyorScene } from '../three/ConveyorScene'
@@ -39,8 +42,8 @@ export default function Sim3D({ snap }: { snap: Snapshot }) {
   const up = (fn: (d: Profile) => void) => setDraft((prev) => { if (!prev) return prev; const d = structuredClone(prev); fn(d); return d })
   const loadDraft = () => api.profile().then((d) => { setDraft(d); setBase(JSON.stringify(d)) })
   const enterEdit = () => { setMode('edit'); loadDraft(); setTool('view') }
-  const leaveEdit = () => {
-    if (dirty && !window.confirm(t('저장하지 않은 변경이 있습니다. 편집을 종료할까요?'))) return
+  const leaveEdit = async () => {
+    if (dirty && !await confirmDialog({ title: t('저장하지 않고 나갈까요?'), desc: t('바꾼 내용이 사라집니다.'), action: t('저장 안 함'), danger: true })) return
     setMode('run'); setDraft(null); setSel(null); setArmed(null)
   }
   const sceneSnap = useMemo(() => (editing ? draftSnap(snap, draft!) : snap), [editing, snap, draft])
@@ -113,7 +116,7 @@ export default function Sim3D({ snap }: { snap: Snapshot }) {
   return (
     <div className={`mx-auto grid h-full max-w-7xl gap-4 ${editing ? 'lg:grid-cols-[1fr_440px]' : 'lg:grid-cols-[1fr_340px]'}`}>
       {/* viewport */}
-      <section className={`card relative flex min-h-[420px] flex-col !p-0 overflow-hidden ${editing ? '!border-violet-700' : ''}`}>
+      <section data-theme="dark" className={`card relative flex min-h-[420px] flex-col !p-0 overflow-hidden ${editing ? '!border-violet-700' : ''}`}>
         <div ref={host} className="relative min-h-[420px] flex-1" />
         <div className="pointer-events-none absolute left-3 top-3 flex items-center gap-2">
           <StateBadge state={s} />
@@ -128,16 +131,16 @@ export default function Sim3D({ snap }: { snap: Snapshot }) {
           {canEdit && (
             <button onClick={editing ? leaveEdit : enterEdit}
               className={`mr-2 rounded-lg px-3 py-1.5 text-sm font-semibold ${editing ? 'bg-violet-600 text-white' : 'bg-black/50 text-violet-300 hover:bg-violet-900/60'}`}>
-              {editing ? `✓ ${t('편집 종료')}` : `🛠 ${t('설정 편집')}`}
+              <Icon name={editing ? 'check' : 'edit'} size={15} className="mr-1.5 inline" />{t(editing ? '편집 종료' : '설정 편집')}
             </button>
           )}
           {!editing && canSim && (['place', 'remove', 'view'] as Tool[]).map((k) => (
             <button key={k} disabled={(!sim || !canSim) && k !== 'view'} onClick={() => setTool(k)}
-              className={`rounded-lg px-3 py-1.5 text-sm ${tool === k ? 'bg-emerald-600 text-white' : 'bg-black/50 text-zinc-300 hover:bg-zinc-800'} disabled:opacity-30`}>
+              className={`rounded-lg px-3 py-1.5 text-sm ${tool === k ? 'bg-zinc-100 text-zinc-900' : 'bg-black/50 text-zinc-300 hover:bg-zinc-800'} disabled:opacity-30`}>
               {t({ place: '올리기', remove: '제거', view: '보기' }[k])}
             </button>
           ))}
-          <button className="rounded-lg bg-black/50 px-3 py-1.5 text-sm text-zinc-300 hover:bg-zinc-800" onClick={() => scene.current?.resetView()}>⟲</button>
+          <button className="rounded-lg bg-black/50 px-3 py-1.5 text-sm text-zinc-300 hover:bg-zinc-800" onClick={() => scene.current?.resetView()} aria-label={t('시점 초기화')} title={t('시점 초기화')}><Icon name="reset" size={16} /></button>
         </div>
       </section>
 
@@ -145,34 +148,22 @@ export default function Sim3D({ snap }: { snap: Snapshot }) {
       {editing ? (
         <aside className="overflow-auto">
           <EditPanel draft={draft!} up={up} dirty={dirty} locked={snap.state === 'running' || snap.state === 'manual'} busy={busy} err={err}
-            onSave={() => run(async () => { await api.saveProfile(draft!); await loadDraft() })}
+            onSave={() => run(async () => { await api.saveProfile(draft!, '3d'); await loadDraft() })}
             onRevert={() => { setDraft(JSON.parse(base)); setSel(null) }}
             sel={sel} setSel={setSel} armed={armed} setArmed={setArmed} snap={snap} presets={presets} />
         </aside>
       ) : (
       <aside className="flex flex-col gap-4 overflow-auto">
-        <section className="card space-y-3">
-          <span className="label">{t('운전')}</span>
-          <ErrorBar err={err} />
-          <Perm perm="run" className="grid grid-cols-2 gap-2">
-            <button className="btn btn-primary" disabled={busy || s !== 'idle'} onClick={() => run(() => api.control('start'))}>▶ {t('운전')}</button>
-            <button className="btn btn-ghost" disabled={busy || s !== 'running'} onClick={() => run(() => api.control('stop'))}>■ {t('정지')}</button>
-            <button className="btn btn-warn" disabled={busy || !['jam', 'fault', 'estop', 'init'].includes(s)} onClick={() => run(() => api.control('reset'))}>↺ {t('리셋')}</button>
-            <button className="btn btn-ghost" disabled={busy || s !== 'running'} onClick={() => run(() => api.control('release'))}>⤴ {t('방출')}</button>
-          </Perm>
-          <div className="grid grid-cols-4 gap-2 text-center text-sm">
-            <Stat k={t('입고')} v={snap.counts.in} />
-            <Stat k={t('출고')} v={snap.counts.out} />
-            <Stat k={t('벨트 위')} v={sim?.items.length ?? '-'} />
-            <Stat k={t('잼')} v={snap.counts.jams} warn={snap.counts.jams > 0} />
+        <OperatorPanel snap={snap} />
+        <ErrorBar err={err} />
+        {m && (
+          <div className="flex justify-between gap-3 px-1 text-sm text-zinc-400">
+            <span>{t('벨트 위')} <b className="text-zinc-100">{sim?.items.length ?? snap.items_in_transit}</b></span>
+            {sim && <span>{t('적재')} <b className="text-zinc-100">{load.toFixed(1)}</b> kg</span>}
+            <span>{t('전류')} <b className="text-zinc-100">{m.current_a.toFixed(1)}</b> A</span>
+            {m.raw?.ao_signal != null && <span>AO <b className="text-zinc-100">{Number(m.raw.ao_signal).toFixed(1)}</b> {m.raw.ao_unit}</span>}
           </div>
-          {m && (
-            <div className="text-xs text-zinc-400">
-              {m.name}: {m.running ? `${m.direction === 'rev' ? 'REV' : 'FWD'} ${m.speed_pct.toFixed(0)}%` : 'STOP'} · {m.current_a.toFixed(2)}A{m.raw?.ao_signal != null && <> · AO {Number(m.raw.ao_signal).toFixed(2)}{m.raw.ao_unit}</>}
-              {sim && <> · {t('적재')} {load.toFixed(1)}kg · {((sim.mm_per_s * (m.running ? m.speed_pct : 0)) / 100 * 0.06).toFixed(1)} m/min</>}
-            </div>
-          )}
-        </section>
+        )}
 
         {sim && canSim ? (
           <>
@@ -181,7 +172,7 @@ export default function Sim3D({ snap }: { snap: Snapshot }) {
               <div className="flex flex-wrap gap-1.5">
                 {[...Object.keys(sizes), 'custom'].map((k) => (
                   <button key={k} onClick={() => { setSize(k); setTool('place') }}
-                    className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm ${size === k ? 'bg-emerald-600 text-white' : 'bg-zinc-800 text-zinc-300'}`}>
+                    className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm ${size === k ? 'bg-zinc-100 text-zinc-900' : 'bg-zinc-800 text-zinc-300'}`}>
                     <span className="h-3 w-3 rounded-sm" style={{ background: k === 'custom' ? custom.color : (sizes as any)[k].color }} />
                     {t(SIZE_LABEL[k] ?? k)}
                   </button>
@@ -203,8 +194,8 @@ export default function Sim3D({ snap }: { snap: Snapshot }) {
               )}
               <input className="input" placeholder={t('물품 ID (비우면 자동, 캐리어 ID로 전달)')} value={itemId} onChange={(e) => setItemId(e.target.value)} />
               <div className="grid grid-cols-2 gap-2">
-                <button className="btn btn-ghost !py-2 !text-sm" disabled={busy} onClick={() => run(() => api.sim({ op: 'inject', id: itemId.trim() || undefined, ...itemArgs() }).then(() => setItemId('')))}>⇥ {t('입구에 투입')}</button>
-                <button className="btn btn-ghost !py-2 !text-sm" disabled={busy || !sim.items.length} onClick={() => run(() => api.sim({ op: 'clear' }))}>🗑 {t('모두 제거')}</button>
+                <button className="btn btn-ghost !py-2 !text-sm" disabled={busy} onClick={() => run(() => api.sim({ op: 'inject', id: itemId.trim() || undefined, ...itemArgs() }).then(() => setItemId('')))}><Icon name="plus" size={15} />{t('입구에 투입')}</button>
+                <button className="btn btn-ghost !py-2 !text-sm" disabled={busy || !sim.items.length} onClick={() => run(() => api.sim({ op: 'clear' }))}><Icon name="trash" size={15} />{t('모두 제거')}</button>
               </div>
             </section>
 
@@ -269,15 +260,6 @@ export default function Sim3D({ snap }: { snap: Snapshot }) {
         </section>
       </aside>
       )}
-    </div>
-  )
-}
-
-function Stat({ k, v, warn }: { k: string; v: string | number; warn?: boolean }) {
-  return (
-    <div className="rounded-lg bg-zinc-800/60 px-1 py-1">
-      <div className="text-[10px] uppercase tracking-wider text-zinc-500">{k}</div>
-      <div className={`text-base font-semibold tabular-nums ${warn ? 'text-amber-400' : ''}`}>{v}</div>
     </div>
   )
 }

@@ -16,6 +16,7 @@ from . import __version__
 from .api import router, ws_router
 from .api.bus import Broadcast
 from .api.deps import AppCtx, set_ctx
+from .api.routes import record_version
 from .config import load_profile, save_profile
 from .config.loader import data_dir, profiles_dir
 from .control import Controller
@@ -55,6 +56,7 @@ async def lifespan(app: FastAPI):
     controller.store = store
     set_ctx(AppCtx(controller=controller, store=store, bus=bus, ota=OtaClient(), started=time.time()))
     await controller.start()
+    await record_version(store, profile, "file")      # first start, or profile.yaml edited by hand
     await store.add("system", {"action": "boot", "version": __version__, "module": profile.module.id})
 
     import asyncio

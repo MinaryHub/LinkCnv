@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import type { Profile, Snapshot } from '../api'
 import { api } from '../api'
 import { Link } from 'react-router-dom'
-import { ErrorBar, Switch, useAction } from '../components'
+import { notify } from '../toast'
+import { ErrorBar, PageHeader, Switch, useAction } from '../components'
 import { Icon, type IconName } from '../icons'
 import { DIVERT_MODE, TYPE_IO, addTypeIo, divertPos, missingTypeIo } from '../typeIo'
 import { useT } from '../i18n'
@@ -12,6 +13,7 @@ import { AuthSection, LintPanel, MotorSection, SensorSection, usePresets } from 
 const DRIVER_KINDS = ['sim', 'gpio', 'modbus_rtu', 'modbus_tcp', 'canopen', 'ethercat']
 const DIVERT_MODES = ['off', 'all', 'alternate', 'pattern', 'command']
 const ACT_KINDS = ['stopper', 'lift', 'diverter', 'lamp', 'generic']
+const TYPE_NAME: Record<string, string> = { belt: '벨트', roller: '롤러', chain: '체인', tilt: '틸트', diverter: '분기', lift: '리프트', custom: '기타' }
 const TYPES = ['belt', 'roller', 'chain', 'tilt', 'diverter', 'lift', 'custom']
 
 /** Unsaved edits survive navigating to another page (cleared on save / discard). */
@@ -23,7 +25,8 @@ export default function ProfilePage({ snap }: { snap: Snapshot }) {
   const [templates, setTemplates] = useState<{ file: string; name?: string; type?: string }[]>([])
   const [raw, setRaw] = useState(false)
   const [rawText, setRawText] = useState('')
-  const [saved, setSaved] = useState(false)
+  const [tab, setTab] = useState(() => (location.hash.slice(1) && SECTIONS.some((x) => x.id === location.hash.slice(1)) ? location.hash.slice(1) : 'module'))
+  const [note, setNote] = useState('')
   const [orig, setOrig] = useState(() => draft?.orig ?? '')
   const { busy, err, run } = useAction(true)
   const presets = usePresets()
@@ -45,7 +48,12 @@ export default function ProfilePage({ snap }: { snap: Snapshot }) {
   const up = (fn: (d: Profile) => void) => { const d = structuredClone(p); fn(d); setP(d) }
   const save = () => run(async () => {
     const data = raw ? JSON.parse(rawText) : p
-    await api.saveProfile(data); draft = null; setP(data); setOrig(JSON.stringify(data)); setSaved(true); setTimeout(() => setSaved(false), 2000)
+    if (snap.state === 'running') await api.control('stop')
+    if (snap.state === 'manual') await api.control('auto')
+    const r = await api.saveProfile(data, 'edit', note)
+    draft = null; setP(data); setOrig(JSON.stringify(data)); setNote('')
+    if (r.state === 'fault') notify(t('저장했지만 장치에 연결되지 않습니다. 버전 관리에서 이전 설정으로 되돌릴 수 있습니다.'))
+    else notify(`${t('저장했습니다')} · ${t('버전')} ${r.version}`, 'ok')
   })
   const locked = snap.state === 'running' || snap.state === 'manual'
   const driverNames = (p.drivers ?? []).map((d: any) => d.name)
@@ -54,61 +62,48 @@ export default function ProfilePage({ snap }: { snap: Snapshot }) {
 
   return (
     <div className="mx-auto max-w-6xl">
-      <div className="sticky -top-3 z-20 -mx-3 mb-4 border-b border-zinc-800/80 bg-zinc-950/90 px-3 py-3 backdrop-blur sm:-top-4 sm:-mx-4 sm:px-4 lg:-top-5 lg:-mx-5 lg:px-5">
-       <div className="flex flex-wrap items-center gap-3">
-        <div className="grid h-10 w-10 place-items-center rounded-xl bg-zinc-800/80 text-zinc-300"><Icon name="profile" size={20} /></div>
-        <div className="min-w-0">
-          <h1 className="flex items-center gap-2 text-lg font-bold tracking-tight">{t('프로파일 편집')}
-            {dirty && <span className="rounded-md bg-amber-500/20 px-2 py-0.5 text-xs font-semibold text-amber-300">{t('변경됨')}</span>}</h1>
-          <div className="text-sm text-zinc-400">{t('컨베이어 구조·I/O·레시피를 설정합니다. 저장하면 컨트롤러가 재시작됩니다.')}</div>
-        </div>
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          <Link to="/setup" className="btn btn-sm btn-ghost"><Icon name="check" size={15} />{t('쉬운 설정')}</Link>
-          <select className="input !w-auto" defaultValue="" onChange={(e) => e.target.value && api.template(e.target.value).then((t) => { setP(t); e.target.value = '' })}>
+      <PageHeader icon="profile" title={t('상세 설정')} sub={t('모든 항목을 직접 바꿉니다. 처음이라면 쉬운 설정이 편합니다.')}
+        actions={<>
+          <Link to="/setup" className="btn btn-sm btn-ghost"><Icon name="wand" size={15} />{t('쉬운 설정')}</Link>
+          <select className="input !min-h-9 !w-auto !py-1" value="" aria-label={t('템플릿 불러오기…')} onChange={(e) => e.target.value && api.template(e.target.value).then((x) => setP({ ...x, auth: p.auth }))}>
             <option value="">{t('템플릿 불러오기…')}</option>
-            {templates.map((t) => <option key={t.file} value={t.file}>{t.name ?? t.file} ({t.type})</option>)}
+            {templates.map((x) => <option key={x.file} value={x.file}>{x.name ?? x.file}</option>)}
           </select>
-          <button className={`btn btn-ghost ${raw ? '!bg-zinc-700' : ''}`} onClick={() => setRaw(!raw)}><Icon name="code" size={16} />{raw ? t('폼 보기') : 'JSON'}</button>
-          {dirty && <button className="btn btn-ghost" disabled={busy} onClick={() => run(load)}><Icon name="x" size={16} />{t('변경 취소')}</button>}
-          <button className="btn btn-primary" disabled={busy || locked || (!dirty && !saved)} onClick={save}><Icon name={saved ? 'check' : 'save'} size={16} />{t(saved ? '저장됨 ✓' : '저장 & 적용')}</button>
-        </div>
-       </div>
-        {locked && <div className="mt-2 flex items-center gap-2 text-sm text-amber-400"><Icon name="alert" size={15} />{t('운전/수동 중에는 저장할 수 없습니다. 먼저 정지하세요.')}</div>}
-        {dirty && !locked && <div className="mt-2 flex items-center gap-2 text-sm text-amber-300"><Icon name="alert" size={15} />{t('저장하지 않은 변경사항이 있습니다. "저장 & 적용"을 눌러야 컨트롤러와 대시보드(3D 포함)에 반영됩니다.')}</div>}
-        {err && <div className="mt-2"><ErrorBar err={err} /></div>}
-      </div>
+          <button className={`btn btn-sm ${raw ? 'btn-primary' : 'btn-ghost'}`} aria-pressed={raw} onClick={() => setRaw(!raw)}><Icon name="code" size={15} />JSON</button>
+        </>} />
 
-      {!raw && <LintPanel p={p} />}
+      {!raw && <div className="mb-4"><LintPanel p={p} /></div>}
 
       {raw ? (
         <textarea className="input h-[70vh] font-mono text-xs leading-relaxed" value={rawText} onChange={(e) => setRawText(e.target.value)} />
       ) : (
-       <div className="grid gap-4 lg:grid-cols-[190px_1fr]">
-        <nav className="hidden lg:block">
-          <div className="sticky top-24 flex flex-col gap-0.5">
-            {SECTIONS.map((x) => (
-              <a key={x.id} href={`#sec-${x.id}`} onClick={(e) => { e.preventDefault(); document.getElementById(`sec-${x.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}
-                className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100">
-                <Icon name={x.icon} size={16} />{t(x.title)}
-              </a>
-            ))}
-          </div>
+       <div className="grid items-start gap-4 lg:grid-cols-[230px_1fr]">
+        <nav className="flex gap-1 max-lg:-mx-1 max-lg:overflow-x-auto max-lg:pb-1 lg:flex-col" aria-label={t('상세 설정')}>
+          {SECTIONS.map((x) => (
+            <button key={x.id} aria-current={tab === x.id} onClick={() => { setTab(x.id); history.replaceState(null, '', `#${x.id}`) }}
+              className={`flex min-h-11 shrink-0 items-center gap-3 rounded-xl px-3 text-left text-[15px] transition ${tab === x.id ? 'bg-zinc-800 font-semibold text-zinc-50' : 'text-zinc-400 hover:bg-zinc-800/50 hover:text-zinc-100'}`}>
+              <Icon name={x.icon} size={18} className="shrink-0" />{t(x.short)}{count(p, x.id) != null && <span className="ml-auto text-sm tabular-nums text-zinc-500">{count(p, x.id)}</span>}
+            </button>
+          ))}
         </nav>
         <div className="min-w-0 space-y-4">
+          {tab === 'module' && (
           <Section title="모듈">
             <Grid>
               <F label="ID"><input className="input" value={p.module.id} onChange={(e) => up((d) => (d.module.id = e.target.value))} /></F>
               <F label="이름"><input className="input" value={p.module.name} onChange={(e) => up((d) => (d.module.name = e.target.value))} /></F>
-              <F label="타입"><select className="input" value={p.module.type} onChange={(e) => up((d) => (d.module.type = e.target.value))}>{TYPES.map((t) => <option key={t}>{t}</option>)}</select></F>
+              <F label="타입"><select className="input" value={p.module.type} onChange={(e) => up((d) => (d.module.type = e.target.value))}>{TYPES.map((k) => <option key={k} value={k}>{t(TYPE_NAME[k])}</option>)}</select></F>
               <F label="폭(mm)"><input className="input" type="number" value={p.module.width_mm ?? 500} onChange={(e) => up((d) => (d.module.width_mm = +e.target.value))} /></F>
               <F label="길이(mm)"><input className="input" type="number" value={p.module.length_mm} onChange={(e) => up((d) => (d.module.length_mm = +e.target.value))} /></F>
               <F label="제어주기(ms)"><input className="input" type="number" value={p.control_period_ms} onChange={(e) => up((d) => (d.control_period_ms = +e.target.value))} /></F>
               <F label="워치독(ms)"><input className="input" type="number" value={p.watchdog_ms} onChange={(e) => up((d) => (d.watchdog_ms = +e.target.value))} /></F>
             </Grid>
           </Section>
+          )}
 
           <TypeIo p={p} up={up} />
 
+          {tab === 'drivers' && (
           <Section title="드라이버 (I/O 버스)" onAdd={() => up((d) => d.drivers.push({ name: `drv${d.drivers.length + 1}`, kind: 'gpio', params: {} }))}>
             {p.drivers.map((dr: any, i: number) => (
               <Row key={i} onDel={() => up((d) => d.drivers.splice(i, 1))}>
@@ -118,11 +113,13 @@ export default function ProfilePage({ snap }: { snap: Snapshot }) {
               </Row>
             ))}
           </Section>
+          )}
 
-          <MotorSection p={p} up={up} snap={snap} presets={presets} driverNames={driverNames} />
+          {tab === 'motors' && <MotorSection p={p} up={up} snap={snap} presets={presets} driverNames={driverNames} />}
 
-          <SensorSection p={p} up={up} snap={snap} presets={presets} driverNames={driverNames} />
+          {tab === 'sensors' && <SensorSection p={p} up={up} snap={snap} presets={presets} driverNames={driverNames} />}
 
+          {tab === 'actuators' && (
           <Section title="액추에이터 (DO)" onAdd={() => up((d) => d.actuators.push({ name: `act${d.actuators.length + 1}`, driver: driverNames[0], do: 0, kind: 'generic', default_on: false }))}>
             {p.actuators.map((a: any, i: number) => (
               <Row key={i} onDel={() => up((d) => d.actuators.splice(i, 1))}>
@@ -137,7 +134,9 @@ export default function ProfilePage({ snap }: { snap: Snapshot }) {
               </Row>
             ))}
           </Section>
+          )}
 
+          {tab === 'handshake' && (
           <Section title="앞/뒤 연계 (핸드셰이크)">
             {(['upstream', 'downstream'] as const).map((sd) => {
               const h = p.handshake[sd]
@@ -165,7 +164,9 @@ export default function ProfilePage({ snap }: { snap: Snapshot }) {
               <F label="READY 조건: 입구 비어있음"><Switch checked={p.handshake.ready_requires_entry_clear} onChange={(v) => up((d) => (d.handshake.ready_requires_entry_clear = v))} label={t('필수')} /></F>
             </Row>
           </Section>
+          )}
 
+          {tab === 'mqtt' && (
           <Section title="MQTT (상위 연계 · 이웃 탐색)">
             <Row>
               <F label="사용" h="mqtt.enabled"><Switch checked={p.mqtt.enabled} onChange={(v) => up((d) => (d.mqtt.enabled = v))} label={t('활성')} /></F>
@@ -176,9 +177,11 @@ export default function ProfilePage({ snap }: { snap: Snapshot }) {
               <F label="비밀번호"><input className="input" type="password" value={p.mqtt.password ?? ''} onChange={(e) => up((d) => (d.mqtt.password = e.target.value || null))} /></F>
             </Row>
           </Section>
+          )}
 
-          <AuthSection p={p} up={up} />
+          {tab === 'auth' && <AuthSection p={p} up={up} />}
 
+          {tab === 'northbound' && (
           <Section title="상위 연계 (PLC · 로봇)">
             <Row>
               <F label="Modbus TCP 서버"><Switch checked={p.northbound.modbus_server.enabled} onChange={(v) => up((d) => (d.northbound.modbus_server.enabled = v))} label={t('활성')} /></F>
@@ -188,13 +191,15 @@ export default function ProfilePage({ snap }: { snap: Snapshot }) {
               <F label="픽 타임아웃(ms)"><input className="input" type="number" value={p.northbound.robot.pick_timeout_ms} onChange={(e) => up((d) => (d.northbound.robot.pick_timeout_ms = +e.target.value))} /></F>
             </Row>
           </Section>
+          )}
 
+          {tab === 'recipes' && (
           <Section title="레시피" onAdd={() => up((d) => (d.recipes[`recipe${Object.keys(d.recipes).length + 1}`] = { speed_pct: 50, direction: 'fwd', jam_timeout_ms: 8000, release_delay_ms: 0, stop_at_exit: false, idle_stop_ms: 0, accel_speed_pct: 100, decel_speed_pct: 30, divert_mode: 'off', divert_pattern: '', divert_hold_ms: 300 }))}>
             {Object.entries(p.recipes).map(([name, r]: [string, any]) => (
               <Row key={name} onDel={Object.keys(p.recipes).length > 1 && name !== p.active_recipe ? () => up((d) => delete d.recipes[name]) : undefined}>
                 <F label="이름"><input className="input" value={name} onChange={(e) => up((d) => { const v = d.recipes[name]; delete d.recipes[name]; d.recipes[e.target.value] = v; if (d.active_recipe === name) d.active_recipe = e.target.value })} /></F>
                 <F label="속도 %"><input className="input" type="number" min={0} max={100} value={r.speed_pct} onChange={(e) => up((d) => (d.recipes[name].speed_pct = +e.target.value))} /></F>
-                <F label="방향" h="recipe.dir"><select className="input" value={r.direction} onChange={(e) => up((d) => (d.recipes[name].direction = e.target.value))}><option>fwd</option><option>rev</option></select></F>
+                <F label="방향" h="recipe.dir"><select className="input" value={r.direction} onChange={(e) => up((d) => (d.recipes[name].direction = e.target.value))}><option value="fwd">{t('앞으로')}</option><option value="rev">{t('뒤로')}</option></select></F>
                 <F label="잼 타임아웃(ms)"><input className="input" type="number" value={r.jam_timeout_ms} onChange={(e) => up((d) => (d.recipes[name].jam_timeout_ms = +e.target.value))} /></F>
                 <F label="방출 지연(ms)"><input className="input" type="number" value={r.release_delay_ms} onChange={(e) => up((d) => (d.recipes[name].release_delay_ms = +e.target.value))} /></F>
                 <F label="출구 정지(축적)"><Switch checked={r.stop_at_exit} onChange={(v) => up((d) => (d.recipes[name].stop_at_exit = v))} label={t('사용')} /></F>
@@ -212,23 +217,39 @@ export default function ProfilePage({ snap }: { snap: Snapshot }) {
               </Row>
             ))}
           </Section>
+          )}
         </div>
        </div>
+      )}
+
+      {/* save bar: only there when something changed */}
+      {dirty && (
+        <div className="pop sticky -bottom-3 z-20 -mx-1 mt-6 rounded-t-2xl border sm:-bottom-4 lg:-bottom-5 border-zinc-700 bg-zinc-900 p-3 shadow-2xl">
+          <ErrorBar err={err} />
+          <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); save() }}>
+            <input className="input min-w-48 flex-1" maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('무엇을 바꿨나요? (선택 — 버전 관리에 남습니다)')} aria-label={t('메모')} />
+            <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => run(load)}>{t('변경 취소')}</button>
+            <button className="btn btn-primary" disabled={busy}><Icon name="save" size={17} />{t(locked ? '정지하고 저장' : '저장하고 적용')}</button>
+          </form>
+        </div>
       )}
     </div>
   )
 }
 
-const SECTIONS: { id: string; title: string; icon: IconName }[] = [
-  { id: 'module', title: '모듈', icon: 'cube' },
-  { id: 'drivers', title: '드라이버 (I/O 버스)', icon: 'io' },
-  { id: 'motors', title: '모터', icon: 'motor' },
-  { id: 'sensors', title: '센서 (DI)', icon: 'diag' },
-  { id: 'actuators', title: '액추에이터 (DO)', icon: 'zap' },
-  { id: 'handshake', title: '앞/뒤 연계 (핸드셰이크)', icon: 'link' },
-  { id: 'mqtt', title: 'MQTT (상위 연계 · 이웃 탐색)', icon: 'globe' },
-  { id: 'northbound', title: '상위 연계 (PLC · 로봇)', icon: 'robot' },
-  { id: 'recipes', title: '레시피', icon: 'recipe' },
+const count = (p: Profile, id: string): number | undefined => (['drivers', 'motors', 'sensors', 'actuators'].includes(id) ? p[id]?.length : id === 'recipes' ? Object.keys(p.recipes).length : undefined)
+
+const SECTIONS: { id: string; title: string; short: string; icon: IconName }[] = [
+  { id: 'module', title: '모듈', short: '컨베이어', icon: 'cube' },
+  { id: 'recipes', title: '레시피', short: '작업 모드 · 속도', icon: 'recipe' },
+  { id: 'sensors', title: '센서 (DI)', short: '센서', icon: 'diag' },
+  { id: 'motors', title: '모터', short: '모터', icon: 'motor' },
+  { id: 'actuators', title: '액추에이터 (DO)', short: '출력', icon: 'zap' },
+  { id: 'drivers', title: '드라이버 (I/O 버스)', short: '연결 장치', icon: 'io' },
+  { id: 'handshake', title: '앞/뒤 연계 (핸드셰이크)', short: '앞/뒤 컨베이어', icon: 'link' },
+  { id: 'mqtt', title: 'MQTT (상위 연계 · 이웃 탐색)', short: '네트워크 (MQTT)', icon: 'globe' },
+  { id: 'northbound', title: '상위 연계 (PLC · 로봇)', short: 'PLC · 로봇', icon: 'robot' },
+  { id: 'auth', title: '접근 권한 (개발자 / 운영자)', short: '접근 권한', icon: 'user' },
 ]
 function Section({ title, children, onAdd }: { title: string; children: React.ReactNode; onAdd?: () => void }) {
   const t = useT()
@@ -243,10 +264,10 @@ function Section({ title, children, onAdd }: { title: string; children: React.Re
     </section>
   )
 }
-function Grid({ children }: { children: React.ReactNode }) { return <div className="grid gap-3 sm:grid-cols-3 xl:grid-cols-6">{children}</div> }
+function Grid({ children }: { children: React.ReactNode }) { return <div className="grid gap-3 sm:grid-cols-3 xl:grid-cols-4">{children}</div> }
 function Row({ children, onDel }: { children: React.ReactNode; onDel?: () => void }) {
   return (
-    <div className="relative grid gap-3 rounded-xl bg-zinc-950/40 p-3 pr-12 ring-1 ring-inset ring-white/5 sm:grid-cols-3 xl:grid-cols-6">
+    <div className="relative grid gap-3 rounded-xl bg-zinc-950/40 p-3 pr-12 ring-1 ring-inset ring-line sm:grid-cols-3 xl:grid-cols-4">
       {children}
       {onDel && <button className="absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-lg text-zinc-500 hover:bg-red-900/50 hover:text-red-300" title="delete" onClick={onDel}><Icon name="trash" size={16} /></button>}
     </div>

@@ -140,7 +140,7 @@ class FleetOta:
                             self.state["results"][mid] = "up_to_date"
                             continue
                         self._log(f"{mid}: applying {cur} -> {avail}")
-                        await http.post(f"{base}/ota/apply")
+                        (await http.post(f"{base}/ota/apply")).raise_for_status()   # e.g. 409: module is running
                         ok = await self._wait_version(http, base, avail, timeout=300)
                         self.state["results"][mid] = "updated" if ok else "failed"
                         self._log(f"{mid}: {'updated to ' + avail if ok else 'FAILED (auto-rollback on module)'}")

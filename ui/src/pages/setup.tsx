@@ -101,7 +101,7 @@ export function SensorSection({ p, up, snap, presets, driverNames }: { p: Profil
         {driverNames.map((n) => <option key={n}>{n}</option>)}
       </select>
       <button type="button" className="btn btn-ghost !px-3 !py-1 !text-sm" onClick={applySet} title={t('모듈 타입에 맞는 기본 센서 중 없는 것만 추가합니다')}>
-        ✨ {t('추천 센서 세트')} ({p.module.type})
+        {t('추천 센서 세트')} ({p.module.type})
       </button>
     </>
   )
@@ -179,14 +179,14 @@ export function SensorEditor({ p, up, i, snap, presets, driverNames, onDel }: {
             {positional && (
               <F label="설치 위치(mm)" wide hint={s.pos_mm == null ? `${t('기본값')} ${def ?? '-'}mm` : undefined}>
                 <div className="flex items-center gap-2">
-                  <input type="range" className="flex-1 accent-emerald-500" min={0} max={length} step={10}
+                  <input type="range" className="flex-1" min={0} max={length} step={10}
                     value={s.pos_mm ?? def ?? 0} onChange={(e) => up((d) => (d.sensors[i].pos_mm = +e.target.value))} />
                   <input className="input !w-24" type="number" value={s.pos_mm ?? ''} placeholder={String(def ?? '')}
                     onChange={(e) => up((d) => (d.sensors[i].pos_mm = e.target.value === '' ? null : +e.target.value))} />
                 </div>
               </F>
             )}
-            {m && <div className="text-xs text-zinc-500 sm:col-span-3 lg:col-span-6">ⓘ {m.desc}</div>}
+            {m && <div className="text-xs text-zinc-500 col-span-full">ⓘ {m.desc}</div>}
           </Row>
   )
 }
@@ -348,7 +348,7 @@ export function MotorSection({ p, up, snap, presets, driverNames, only }: { p: P
                 </select>
               </F>
             )}
-            {mt && <div className="text-xs text-zinc-500 sm:col-span-3 lg:col-span-6">ⓘ {mt.desc}</div>}
+            {mt && <div className="text-xs text-zinc-500 col-span-full">ⓘ {mt.desc}</div>}
 
             {/* type specific scalar fields */}
             {fields.filter((f) => FIELD_LABEL[f]).map((f) => (
@@ -383,7 +383,7 @@ export function MotorSection({ p, up, snap, presets, driverNames, only }: { p: P
 
             {/* register map */}
             {fields.includes('regs') && (
-              <div className="rounded-lg bg-zinc-900/60 p-2 sm:col-span-3 lg:col-span-6">
+              <div className="rounded-lg bg-zinc-900/60 p-2 col-span-full">
                 <div className="label mb-1">{t(shown?.id === 'servo' ? '드라이브 파라미터' : '레지스터 맵')}</div>
                 <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-5">
                   {(shown?.reg_keys.length ? shown.reg_keys : Object.keys(m.regs ?? {})).map((k) => (
@@ -397,7 +397,7 @@ export function MotorSection({ p, up, snap, presets, driverNames, only }: { p: P
               </div>
             )}
             {fields.includes('cmd_words') && (
-              <div className="rounded-lg bg-zinc-900/60 p-2 sm:col-span-3 lg:col-span-6">
+              <div className="rounded-lg bg-zinc-900/60 p-2 col-span-full">
                 <div className="label mb-1">{t('명령 워드 (운전 명령 레지스터에 쓰는 값)')}</div>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                   {(['fwd', 'rev', 'stop', 'reset'] as const).map((k) => (
@@ -408,7 +408,7 @@ export function MotorSection({ p, up, snap, presets, driverNames, only }: { p: P
                 </div>
               </div>
             )}
-            <details className="text-xs text-zinc-500 sm:col-span-3 lg:col-span-6">
+            <details className="text-xs text-zinc-500 col-span-full">
               <summary className="cursor-pointer">{t('고급 (JSON)')}</summary>
               <div className="mt-2 grid gap-2 sm:grid-cols-2">
                 <F label="regs"><JsonInput value={m.regs} onChange={(v) => set('regs', v)} /></F>
@@ -511,7 +511,7 @@ function AnalogOutEditor({ m, presets, driverNames, driverKind, live, set, clear
   const a = m.analog
   if (!a) {
     return (
-      <div className="sm:col-span-3 lg:col-span-6">
+      <div className="col-span-full">
         <button type="button" className="btn btn-ghost !py-1.5 !text-sm" onClick={() => set(() => {})}>+ {t('아날로그 속도 지령 추가')}</button>
       </div>
     )
@@ -519,7 +519,7 @@ function AnalogOutEditor({ m, presets, driverNames, driverKind, live, set, clear
   const unit = (SIG[a.signal] ?? [0, 0, 'V'])[2]
   const fmt = (v: number) => `${v.toFixed(unit === 'mA' ? 1 : 2)}${unit}`
   return (
-    <div className="rounded-lg bg-zinc-900/60 p-2 sm:col-span-3 lg:col-span-6">
+    <div className="rounded-lg bg-zinc-900/60 p-2 col-span-full">
       <div className="mb-1 flex flex-wrap items-center gap-3">
         <span className="label">{t('아날로그 속도 지령 (인버터 AI 단자)')}</span>
         {live?.ao_signal != null && (
@@ -527,7 +527,7 @@ function AnalogOutEditor({ m, presets, driverNames, driverKind, live, set, clear
         )}
         <button type="button" className="ml-auto text-xs text-zinc-500 hover:text-red-300" onClick={clear}>{t('제거')}</button>
       </div>
-      <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
+      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
         <DeviceFields a={a} set={set} devices={presets?.analog.out_devices ?? []} ownerDriver={m.driver}
           driverNames={driverNames} driverKind={driverKind} i2cDefault={0x60} signals={presets?.analog.signals ?? Object.keys(SIG)} />
         <F label="최소 속도(%)" hint="운전 중 하한 (인버터 최저 주파수)"><Num v={a.min_speed_pct} min={0} max={100} onChange={(v) => set((x) => { x.min_speed_pct = v ?? 0 })} /></F>
@@ -554,7 +554,7 @@ function FeedbackEditor({ m, presets, driverNames, driverKind, live, upd }: DevP
   })
   const liveVal = (q: string) => (q === 'hz' ? live?.actual_hz : q === 'current_a' ? live?.current_a : live?.raw?.rpm)
   return (
-    <div className="rounded-lg bg-zinc-900/60 p-2 sm:col-span-3 lg:col-span-6">
+    <div className="rounded-lg bg-zinc-900/60 p-2 col-span-full">
       <div className="mb-1 flex items-center gap-3">
         <span className="label">{t('아날로그 피드백 (인버터 AO → 모니터링)')}</span>
         <button type="button" className="ml-auto rounded px-2 py-0.5 text-xs text-zinc-300 hover:bg-zinc-800" onClick={add}>+ {t('추가')}</button>
@@ -564,7 +564,7 @@ function FeedbackEditor({ m, presets, driverNames, driverKind, live, upd }: DevP
         const set = (fn: (a: any) => void) => upd((fb) => fn(fb[k]))
         const v = liveVal(f.quantity)
         return (
-          <div key={k} className="relative mb-2 grid gap-2 rounded-md border border-zinc-800 p-2 pr-8 sm:grid-cols-3 lg:grid-cols-6">
+          <div key={k} className="relative mb-2 grid gap-2 rounded-md border border-zinc-800 p-2 pr-8 sm:grid-cols-2 xl:grid-cols-4">
             <button type="button" className="absolute right-1 top-1 rounded px-1.5 text-zinc-500 hover:text-red-300" onClick={() => upd((fb) => fb.splice(k, 1))}>✕</button>
             <F label="측정 항목" hint={v != null ? `${t('현재')} ${Number(v).toFixed(1)}` : undefined}>
               <select className="input" value={f.quantity} onChange={(e) => set((x) => { x.quantity = e.target.value })}>
@@ -650,8 +650,8 @@ export function AuthSection({ p, up }: { p: Profile; up: Up }) {
         <F label="운영자 PIN" hint="운전·정지·리셋·수동 조작">{pin('operator_pin')}</F>
         <F label="개발자 PIN" hint="설정·시뮬레이션·업데이트">{pin('developer_pin')}</F>
         <F label="로그인 유지(분)"><Num v={a.token_ttl_min} onChange={(v) => up((d) => { d.auth.token_ttl_min = v ?? 720 })} /></F>
-        {a.enabled && <div className="text-xs text-amber-300 sm:col-span-3 lg:col-span-6">⚠ {t('PIN 인증 사용 — 저장 후에는 개발자 PIN으로 로그인해야 설정을 바꿀 수 있습니다.')}</div>}
-        {!a.enabled && <div className="text-xs text-zinc-500 sm:col-span-3 lg:col-span-6">ⓘ {t('인증이 꺼져 있으면 누구나 개발자 권한을 가집니다 (벤치/시운전용).')}</div>}
+        {a.enabled && <div className="text-xs text-amber-300 col-span-full">⚠ {t('PIN 인증 사용 — 저장 후에는 개발자 PIN으로 로그인해야 설정을 바꿀 수 있습니다.')}</div>}
+        {!a.enabled && <div className="text-xs text-zinc-500 col-span-full">ⓘ {t('인증이 꺼져 있으면 누구나 개발자 권한을 가집니다 (벤치/시운전용).')}</div>}
       </Row>
       <div className="overflow-x-auto rounded-xl bg-zinc-800/40 p-2 text-sm">
         <table className="w-full">

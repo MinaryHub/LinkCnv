@@ -13,6 +13,11 @@
 | GET | `/alarms` · POST `/alarms/{code}/ack` | 활성 알람 |
 | GET | `/events?kind=&limit=` | SQLite 이벤트 로그 |
 | GET/PUT | `/config/profile` | 활성 프로파일 조회/저장(저장 시 컨트롤러 재시작, 422=검증 실패) |
+| GET | `/config/versions` · `/config/versions/{id}` | 설정 이력 / 한 버전의 내용·바뀐 점(`diff`)·지금과 다른 점(`restore_diff`). PIN·MQTT 비밀번호는 기록하지 않음 |
+| PATCH | `/config/versions/{id}` | `{note, pinned}` — 이름, 고정(최근 200개가 넘어도 지우지 않음) |
+| POST | `/config/versions/{id}/restore` | 이전 설정 적용(운전/수동 중 409). 현재 PIN·비밀번호·작업 모드는 유지되고 새 버전으로 기록 |
+| POST | `/config/import` | 내보낸 설정 파일 적용(비밀값은 현재 값 유지) |
+| POST | `/control/clear_counts` | 개수 초기화 |
 | POST | `/config/profile/validate` | 저장 없이 검증 |
 | GET | `/config/profiles` · `/config/profiles/{file}` | 템플릿 목록/내용 |
 | POST | `/config/wizard` | 쉬운 설정 답변 → `{profile, wiring, notes, issues, speed}`. 저장하지 않음 |
@@ -20,7 +25,7 @@
 | GET | `/config/presets` | 설정 카탈로그: 센서 역할(기본 NC/디바운스/위치)·센서 종류·컨베이어 타입별 추천 센서 세트·모터 종류(필요 필드, 레지스터 키, 제조사 예시 맵) |
 | POST | `/config/profile/lint` | 저장 없이 설정 점검 → `{ok, issues:[{level: error\|warning\|info, path, msg}]}` (E-Stop NO 배선, 채널 중복, 모터/드라이버 불일치, 레지스터 누락, 잼 타임아웃 vs 예상 이송시간 등) |
 | POST | `/sim` | 시뮬레이션 전용 (아래 표) |
-| GET/POST | `/ota/status` · `/ota/check` · `/ota/apply` · `/ota/rollback` | OTA |
+| GET/POST | `/ota/status` · `/ota/check` · `/ota/apply` · `/ota/rollback` · `/ota/switch` `{tag}` | OTA (apply/rollback/switch 는 운전/수동 중 409) |
 
 ### `/sim` 동작 (`sim` 드라이버가 있는 프로파일에서만)
 | op | 인자 | 설명 |
@@ -44,7 +49,7 @@
 | `robot` | operator | `/robot/place`, `/robot/done` (로봇 클라이언트도 운영자 토큰 필요; MQTT 경로는 브로커 인증으로 보호) |
 | `config` | developer | `PUT /config/profile` (`••••` 로 온 비밀값은 기존 값 유지) |
 | `sim` | developer | `/sim` |
-| `ota` | developer | `/ota/check·apply·rollback`, `/line/ota/start` |
+| `ota` | developer | `/ota/check·apply·rollback·switch`, `/line/ota/start` |
 
 `GET /auth/me` → `{role, enabled, perms:[...]}`, `GET /auth/permissions` → 표 전체. Modbus TCP 서버·OPC UA·MQTT `cmd` 는 각 프로토콜/네트워크 수준에서 보호해야 한다(별도 인증 없음).
 

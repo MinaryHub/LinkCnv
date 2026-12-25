@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { FleetState, LineModule, LineSnap } from '../api'
 import { api } from '../api'
 import { Card, Dot, Empty, ErrorBar, PageHeader, StateBadge, useAction } from '../components'
+import { Link } from 'react-router-dom'
 import { Icon } from '../icons'
 import { useT } from '../i18n'
 import { useCan } from '../auth'
@@ -27,7 +28,7 @@ export default function Line() {
   if (unavailable) return (
     <div className="mx-auto max-w-3xl">
       <PageHeader icon="line" title={t('라인')} />
-      <Card><Empty icon="wifiOff">{t('라인 뷰를 사용할 수 없습니다. 프로파일에서 MQTT를 활성화하고 모든 모듈이 같은 브로커에 연결되어야 합니다.')}</Empty></Card>
+      <Card><Empty icon="wifiOff">{t('여러 컨베이어를 한 화면에서 보려면 같은 네트워크(MQTT)에 연결하세요.')}{can('config') && <Link to="/profile#mqtt" className="btn btn-sm btn-primary mt-3">{t('네트워크 설정 열기')}</Link>}</Empty></Card>
     </div>
   )
   if (!line) return null

@@ -17,10 +17,10 @@ export function Section({ title, children, onAdd, extra }: { title: string; chil
     </section>
   )
 }
-export function Grid({ children }: { children: React.ReactNode }) { return <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">{children}</div> }
+export function Grid({ children }: { children: React.ReactNode }) { return <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{children}</div> }
 export function Row({ children, onDel, tone }: { children: React.ReactNode; onDel?: () => void; tone?: string }) {
   return (
-    <div className={`relative grid gap-3 rounded-xl p-3 pr-12 sm:grid-cols-3 lg:grid-cols-6 ${tone ?? 'bg-zinc-800/50'}`}>
+    <div className={`relative grid gap-3 rounded-xl p-3 pr-12 sm:grid-cols-2 xl:grid-cols-4 ${tone ?? 'bg-zinc-800/50'}`}>
       {children}
       {onDel && <button type="button" className="absolute right-2 top-2 rounded-lg px-2 py-1 text-zinc-500 hover:bg-red-900/50 hover:text-red-300" onClick={onDel}>✕</button>}
     </div>
@@ -29,7 +29,7 @@ export function Row({ children, onDel, tone }: { children: React.ReactNode; onDe
 export function F({ label, children, wide, full, hint }: { label: string; children: React.ReactNode; wide?: boolean; full?: boolean; hint?: string }) {
   const t = useT()
   return (
-    <label className={`block ${full ? 'sm:col-span-3 lg:col-span-6' : wide ? 'sm:col-span-3' : ''}`}>
+    <label className={`block ${full ? 'col-span-full' : wide ? 'sm:col-span-2' : ''}`}>
       <span className="label">{t(label)}</span>
       <div className="mt-1">{children}</div>
       {hint && <div className="mt-0.5 text-[11px] text-zinc-500">{t(hint)}</div>}

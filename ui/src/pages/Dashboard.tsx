@@ -6,10 +6,12 @@ import { Card, Dot, ErrorBar, Segmented, Stat, useAction } from '../components'
 import Conveyor3D from '../Conveyor3D'
 import { Perm, useCan } from '../auth'
 import { recipeName, roleName, kindName } from '../guide'
+import { confirmDialog } from '../dialog'
 import { useI18n, useT } from '../i18n'
 import { OperatorPanel } from '../OperatorPanel'
 import { Icon } from '../icons'
 import { HelpLabel, TipBody, useHelp, useTip } from '../tooltip'
+import { when } from './Versions'
 import { DIVERT_MODE, TYPE_IO, addTypeIo } from '../typeIo'
 
 const DETAIL_KEY = 'linkcnv.details'
@@ -34,15 +36,9 @@ export default function Dashboard({ snap }: { snap: Snapshot }) {
 
       {/* see it */}
       <Card className="flex flex-col lg:col-span-7" bodyClass="flex flex-1 flex-col" title={snap.module.name} icon="cube"
-        actions={<Link to="/sim" className="btn btn-sm btn-quiet"><Icon name="cube" size={15} />{t('3D 뷰')}</Link>}>
+        actions={<Link to="/sim" className="btn btn-sm btn-quiet"><Icon name="expand" size={15} />{t('크게 보기')}</Link>}>
         <Conveyor3D snap={snap} className="h-[240px] sm:h-[320px] lg:h-auto lg:min-h-[300px] lg:flex-1" />
-        <div className={`mt-3 grid grid-cols-2 gap-2 ${dv ? 'sm:grid-cols-5' : 'sm:grid-cols-4'}`}>
-          <Stat h="입고" k={t('입고')} v={snap.counts.in} />
-          <Stat h="출고" k={t('출고')} v={snap.counts.out} />
-          {dv && <Stat h="분기" k={t('분기')} v={snap.counts.divert ?? 0} />}
-          <Stat h="이송 중" k={t('이송 중')} v={snap.items_in_transit} tone="accent" />
-          <Stat h="잼" k={t('잼')} v={snap.counts.jams} warn={snap.counts.jams > 0} />
-        </div>
+        <Numbers snap={snap} divert={!!dv} />
         {snap.sim && can('sim') && (
           <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-zinc-700 px-3 py-2">
             <span className="mr-auto text-sm text-zinc-400"><Icon name="flask" size={15} className="mr-1.5 inline" />{t('연습용 시뮬레이션')}</span>
@@ -70,6 +66,31 @@ export default function Dashboard({ snap }: { snap: Snapshot }) {
         <MotorCard snap={snap} />
         <div className="lg:col-span-12"><RecipeCard snap={snap} /></div>
       </>}
+    </div>
+  )
+}
+
+/** Production at a glance. Counters can be zeroed at the start of a shift. */
+function Numbers({ snap, divert }: { snap: Snapshot; divert: boolean }) {
+  const { lang, t } = useI18n()
+  const can = useCan()
+  const { run } = useAction()
+  const c = snap.counts
+  const reset = async () => {
+    if (await confirmDialog({ title: t('개수를 0으로 되돌릴까요?'), desc: t('들어온 개수, 나간 개수, 걸림 횟수를 0부터 다시 셉니다.'), action: t('0으로 되돌리기') })) run(() => api.clearCounts())
+  }
+  const items: [string, string, number, boolean?][] = [['최근 1시간', '', snap.last_hour ?? 0], ['들어옴', '입고', c.in], ['나감', '출고', c.out], ...(divert ? [['분기', '분기', c.divert ?? 0] as [string, string, number]] : []), ['걸림', '잼', c.jams, c.jams > 0]]
+  return (
+    <div className="mt-4">
+      <div className="flex divide-x divide-zinc-800">
+        {items.map(([k, h, v, warn]) => (
+          <div key={k} className="min-w-0 flex-1 px-3 first:pl-1 sm:px-5">
+            <HelpLabel k={h} className="text-sm text-zinc-400">{t(k)}</HelpLabel>
+            <div className={`text-3xl font-bold leading-tight tabular-nums ${warn ? 'text-amber-300' : 'text-zinc-50'}`}>{v}</div>
+          </div>
+        ))}
+      </div>
+      {can('run') && <button className="mt-1 min-h-9 px-1 text-sm text-zinc-500 underline-offset-4 hover:text-zinc-200 hover:underline" onClick={reset}>{snap.counts_since ? `${when(snap.counts_since, lang)}${t('부터')} · ` : ''}{t('0으로 되돌리기')}</button>}
     </div>
   )
 }
@@ -191,7 +212,7 @@ function IoCard({ snap }: { snap: Snapshot }) {
   const help = useHelp()
   const chip = (key: string, name: string, sub: string, on: boolean | null, color: string, desc?: string) => (
     <div key={key} {...tip(<TipBody title={name} desc={desc} rows={[[t('값'), on == null ? '—' : on ? 'ON' : 'OFF']]} />)}
-      className={`flex cursor-help items-center gap-2.5 rounded-xl px-3 py-2 ring-1 ring-inset transition ${on ? 'bg-zinc-800/80 ring-white/10' : 'bg-zinc-950/40 ring-white/5'}`}>
+      className={`flex cursor-help items-center gap-2.5 rounded-xl px-3 py-2 ring-1 ring-inset transition ${on ? 'bg-zinc-800/80 ring-line' : 'bg-zinc-950/40 ring-line'}`}>
       <Dot on={on} color={color} />
       <div className="min-w-0">
         <div className="truncate text-sm font-medium text-zinc-100">{name}</div>
@@ -278,7 +299,7 @@ function LinkPanel({ snap }: { snap: Snapshot }) {
   const t = useT()
   const l = snap.link!
   const side = (label: string, id: string | null, mode: string, sig: { k: string; v: boolean; color: string }[], seen: number | null) => (
-    <div className="flex-1 rounded-xl bg-zinc-950/50 p-3 ring-1 ring-inset ring-white/5">
+    <div className="flex-1 rounded-xl bg-zinc-950/50 p-3 ring-1 ring-inset ring-line">
       <div className="flex items-center justify-between">
         <span className="label">{label}</span>
         <span className="chip">{mode}</span>

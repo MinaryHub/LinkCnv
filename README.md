@@ -32,6 +32,7 @@ UI(React) ── HTTP/WS ── linkcnv-core(FastAPI, 제어루프) ── HAL �
 - **3D 뷰포트 설정 편집**(개발자): `3D 뷰` → `🛠 설정 편집` — 구성요소(모듈·센서·모터·스토퍼·경광등)를 클릭해 선택하고 우측 인스펙터에서 편집, 센서를 드래그해 설치 위치 지정, ▶ 핸들로 길이/폭 조절, 역할 버튼 후 벨트를 클릭해 센서 배치, 실시간 설정 점검 후 저장
 - **개발자 / 운영자 권한 분리**: 뷰어(보기) < 운영자(운전·정지·리셋·레시피·알람 확인·수동 조작) < 개발자(설정·3D 편집·시뮬레이션·OTA). 프로파일 → 접근 권한에서 PIN 인증을 켜고 PIN 지정, UI 는 권한에 따라 탭·버튼을 숨김/비활성, API 가 최종 강제
 - **3D 시뮬레이션**(`3D 시뮬` 탭, three.js): 벨트/롤러·센서 빔·스토퍼·경광등·E-Stop 를 실시간 표시, 벨트를 클릭해 크기별 가상 물품 올리기/제거, 자동 투입, 축적·잼·고장 재현. 실기 프로파일에서는 디지털 트윈(센서·모터 상태)으로 동작
+- 버전 관리: 설정은 저장할 때마다 기록되어 비교·되돌리기·내보내기가 가능하고, 프로그램은 이 장비에서 쓴 버전으로 전환 가능
 - OTA: Docker 이미지 태그 전환, ed25519 서명 매니페스트, 헬스체크 실패 시 자동 롤백, 전원 차단 복구
 
 ## 빠른 시작 (개발 PC, 시뮬레이션)
@@ -77,7 +78,7 @@ OTA 사용 시 `/etc/linkcnv/ota_pub.key`(공개키)와 `/etc/linkcnv/updater.en
 | `core/linkcnv/api` | REST/WS 라우터 |
 | `core/linkcnv/store` | SQLite 이벤트 로그 |
 | `core/linkcnv/link`, `northbound` | Phase 2/3 (앞뒤 연계, 상위/로봇) |
-| `ui/` | React + Vite + Tailwind UI |
+| `ui/` | React + Vite + Tailwind UI (글꼴 Pretendard, SIL OFL 1.1 내장) |
 | `updater/` | OTA 에이전트, 매니페스트 서명 툴 |
 | `deploy/` | Dockerfile, compose, systemd, install.sh |
 | `profiles/` | 컨베이어 프로파일 템플릿 |

@@ -31,12 +31,14 @@ export default function Diagnostics({ snap }: { snap: Snapshot }) {
           <button className="btn btn-sm btn-ghost" onClick={() => setTable(!table)}><Icon name={table ? 'diag' : 'recipe'} size={15} />{table ? t('차트로 보기') : t('표로 보기')}</button>
         </>} />
 
+      {diag && <Health diag={diag} min={60} />}
+
       {/* predictive summary tiles */}
       {diag && (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <Tile k="z-score" v={diag.last_z.toFixed(1)} warn={diag.anomaly} />
+          <Tile k={t('평소와 다른 정도')} v={diag.last_z.toFixed(1)} warn={diag.anomaly} />
           <Tile k={t('전류')} v={diag.last ? `${diag.last.current_a.toFixed(2)}A` : '–'} />
-          <Tile k={t('베이스라인')} v={base(diag)} />
+          <Tile k={t('평소 전류')} v={base(diag)} />
           <Tile k={t('샘플')} v={String(diag.samples)} />
         </div>
       )}
@@ -61,6 +63,22 @@ export default function Diagnostics({ snap }: { snap: Snapshot }) {
 function base(diag: NonNullable<Snapshot['diag']>[string]) {
   const b = Object.values(diag.baselines)[0]
   return b ? `${b.mean.toFixed(2)}±${b.std.toFixed(2)}A` : '–'
+}
+
+function Health({ diag, min }: { diag: NonNullable<Snapshot['diag']>[string]; min: number }) {
+  const t = useT()
+  const n = Math.max(0, ...Object.values(diag.baselines).map((b) => b.n))
+  const learning = n < min
+  const [box, icon, title, desc] = diag.anomaly
+    ? ['bg-amber-500/15 ring-amber-500/50 text-amber-200', 'alert', '모터 상태가 평소와 다릅니다', '베어링, 벨트 장력, 이물질을 점검하세요.'] as const
+    : learning ? ['bg-zinc-800/60 ring-line text-zinc-200', 'update', '평소 상태를 배우는 중입니다', '조금 더 운전하면 이상을 미리 알려 드립니다.'] as const
+      : ['bg-emerald-500/10 ring-emerald-500/40 text-emerald-200', 'check', '모터 상태가 정상입니다', '전류가 평소 범위 안에 있습니다.'] as const
+  return (
+    <div className={`flex items-center gap-4 rounded-2xl px-5 py-4 ring-1 ring-inset ${box}`}>
+      <Icon name={icon} size={28} className="shrink-0" />
+      <div><div className="text-xl font-bold">{t(title)}</div><div className="text-[15px] text-zinc-300">{t(desc)}{learning && !diag.anomaly ? ` (${n}/${min})` : ''}</div></div>
+    </div>
+  )
 }
 
 function Tile({ k, v, warn }: { k: string; v: string; warn?: boolean }) {
@@ -132,16 +150,16 @@ function TrendChart({ title, unit, color, data, pick, running, baseline }: {
           const y = PAD.t + (1 - v / vmax) * (H - PAD.t - PAD.b)
           return (
             <g key={i}>
-              <line x1={PAD.l} x2={W - PAD.r} y1={y} y2={y} stroke="#3f3f46" strokeWidth={i === yTicks ? 0 : 0.5} strokeDasharray="2 4" />
-              <text x={PAD.l - 6} y={y + 3} textAnchor="end" fontSize={9} fill="#a1a1aa">{v.toFixed(v < 10 ? 1 : 0)}</text>
+              <line x1={PAD.l} x2={W - PAD.r} y1={y} y2={y} stroke="var(--color-zinc-700)" strokeWidth={i === yTicks ? 0 : 0.5} strokeDasharray="2 4" />
+              <text x={PAD.l - 6} y={y + 3} textAnchor="end" fontSize={9} fill="var(--color-zinc-400)">{v.toFixed(v < 10 ? 1 : 0)}</text>
             </g>
           )
         })}
-        <line x1={PAD.l} x2={W - PAD.r} y1={H - PAD.b} y2={H - PAD.b} stroke="#52525b" strokeWidth={1} />
+        <line x1={PAD.l} x2={W - PAD.r} y1={H - PAD.b} y2={H - PAD.b} stroke="var(--color-zinc-600)" strokeWidth={1} />
         {/* baseline */}
         {baseline != null && baseline > 0 && (
           <line x1={PAD.l} x2={W - PAD.r} y1={PAD.t + (1 - baseline / vmax) * (H - PAD.t - PAD.b)}
-            y2={PAD.t + (1 - baseline / vmax) * (H - PAD.t - PAD.b)} stroke="#a1a1aa" strokeWidth={1} strokeDasharray="6 4" />
+            y2={PAD.t + (1 - baseline / vmax) * (H - PAD.t - PAD.b)} stroke="var(--color-zinc-400)" strokeWidth={1} strokeDasharray="6 4" />
         )}
         {/* series line */}
         <polyline points={pts.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ')}
@@ -149,18 +167,18 @@ function TrendChart({ title, unit, color, data, pick, running, baseline }: {
         {/* crosshair + tooltip */}
         {hv && (
           <g>
-            <line x1={hv[0]} x2={hv[0]} y1={PAD.t} y2={H - PAD.b} stroke="#71717a" strokeWidth={1} />
-            <circle cx={hv[0]} cy={hv[1]} r={4} fill={color} stroke="#18181b" strokeWidth={2} />
+            <line x1={hv[0]} x2={hv[0]} y1={PAD.t} y2={H - PAD.b} stroke="var(--color-zinc-500)" strokeWidth={1} />
+            <circle cx={hv[0]} cy={hv[1]} r={4} fill={color} stroke="var(--color-zinc-900)" strokeWidth={2} />
             <g transform={`translate(${Math.min(hv[0] + 8, W - 120)},${Math.max(hv[1] - 30, PAD.t)})`}>
-              <rect width={112} height={30} rx={6} fill="#09090b" stroke="#3f3f46" />
-              <text x={8} y={13} fontSize={9} fill="#a1a1aa">{fmtT(hv[2])}</text>
-              <text x={8} y={25} fontSize={11} fontWeight={600} fill="#fafafa">{hv[3].toFixed(2)} {unit}</text>
+              <rect width={112} height={30} rx={6} fill="var(--color-zinc-950)" stroke="var(--color-zinc-700)" />
+              <text x={8} y={13} fontSize={9} fill="var(--color-zinc-400)">{fmtT(hv[2])}</text>
+              <text x={8} y={25} fontSize={11} fontWeight={600} fill="var(--color-zinc-50)">{hv[3].toFixed(2)} {unit}</text>
             </g>
           </g>
         )}
         {/* x labels */}
-        <text x={PAD.l} y={H - 6} fontSize={9} fill="#a1a1aa">{fmtT(t0)}</text>
-        <text x={W - PAD.r} y={H - 6} textAnchor="end" fontSize={9} fill="#a1a1aa">{fmtT(t1)}</text>
+        <text x={PAD.l} y={H - 6} fontSize={9} fill="var(--color-zinc-400)">{fmtT(t0)}</text>
+        <text x={W - PAD.r} y={H - 6} textAnchor="end" fontSize={9} fill="var(--color-zinc-400)">{fmtT(t1)}</text>
       </svg>
     </div>
   )

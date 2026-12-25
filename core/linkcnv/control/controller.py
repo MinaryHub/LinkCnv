@@ -8,10 +8,12 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from .. import __version__
 from ..config.schema import Profile, SensorRole
 from ..hal import Driver, HalError, MotorStatus, build_drivers
 from ..hal import analog as A
@@ -58,6 +60,9 @@ class Controller:
         self._motor_cmd: dict[str, tuple[bool, str, float]] = {}   # last applied (run, dir, pct)
         self._manual_motor: dict[str, tuple[str, float]] = {}
         self._jog_until: dict[str, float] = {}         # dead-man deadline per jogged motor
+        self.counts_since = time.time()
+        self._out_ts: deque[float] = deque(maxlen=20000)   # when items left, for the last hour
+        self._out_seen = 0
         self.speed_override = 100.0                    # % of the recipe speed (operator, not saved)
         self._analog_st: dict[str, MotorStatus] = {}   # motors driven by an analog reference
         self._task: asyncio.Task | None = None
@@ -146,6 +151,7 @@ class Controller:
         await self.stop()
         self.profile = profile
         self.seq = Sequencer(profile)
+        self.counts_since, self._out_seen = time.time(), 0
         self.sm = StateMachine()
         self.speed_override = 100.0
         self._clear_jog()
@@ -274,6 +280,10 @@ class Controller:
             v = a.get("divert")
             self.seq.pending_route = None if v is None else bool(v)
             return {"pending_route": self.seq.pending_route}
+        elif n == "clear_counts":
+            self.seq.counts.update(dict.fromkeys(self.seq.counts, 0))
+            self.counts_since, self._out_seen = time.time(), 0
+            return {"counts": dict(self.seq.counts)}
         elif n == "ack":
             self.alarms.ack(a["code"])
         elif n == "sim":
@@ -425,6 +435,9 @@ class Controller:
             if st in (State.estop, State.fault):
                 for a in self.profile.actuators:
                     await self._write_do(a.name, False)
+        done = self.seq.counts["out"] + self.seq.counts["divert"]
+        self._out_ts.extend([time.monotonic()] * max(0, done - self._out_seen))
+        self._out_seen = done
         # run lamps follow the state; in manual mode they belong to the person
         if self.sm.state != State.manual:
             for a in self.profile.actuators:
@@ -473,6 +486,13 @@ class Controller:
                 dead.append(f"{d.name} ({str(e) or 'timeout'})")
         if dead:
             raise RuntimeError(f"I/O not connected: {', '.join(dead)}")
+
+    def last_hour(self) -> int:
+        """Items that left (exit or branch) during the last 60 minutes."""
+        t0 = time.monotonic() - 3600
+        while self._out_ts and self._out_ts[0] < t0:
+            self._out_ts.popleft()
+        return len(self._out_ts)
 
     def effective_speed(self) -> float:
         return round(min(100.0, self.profile.recipe.speed_pct * self.speed_override / 100), 1)
@@ -671,6 +691,7 @@ class Controller:
     def snapshot(self) -> dict:
         p = self.profile
         return {
+            "version": __version__,
             "module": p.module.model_dump(),
             "state": self.sm.state,
             "recipe": p.active_recipe,
@@ -700,6 +721,8 @@ class Controller:
                        for m in p.motors],
             "alarms": self.alarms.snapshot(),
             "counts": self.seq.counts,
+            "counts_since": self.counts_since,
+            "last_hour": self.last_hour(),
             "items_in_transit": len(self.seq._in_transit),
             "loop_ms": round(self.loop_ms, 2),
             "loop_age_ms": round((time.monotonic() - self.last_loop_ts) * 1000, 1),

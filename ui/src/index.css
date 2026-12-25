@@ -1,36 +1,178 @@
 @import "tailwindcss";
+@import "pretendard/dist/web/variable/pretendardvariable.css";   /* bundled: panels have no internet and often no Korean font */
 
-:root { color-scheme: dark; }
+@theme {
+  --color-line: rgb(255 255 255 / .07);
+  /* a little darker than Tailwind's, so white labels stay readable (4.5:1) */
+  --color-emerald-600: oklch(53.5% 0.13 163.2);
+  --color-emerald-500: oklch(59.6% 0.145 163.2);
+  --color-sky-600: oklch(53.5% 0.148 242);
+}
+
+/* Colour carries machine state only (green = moving / ok, red = stop / danger, amber = attention,
+   violet = manual, sky = waiting). Navigation, selection and ordinary buttons are neutral.
+
+   Themes swap the palette, not the class names: a light theme is the same scale read backwards.
+   data-theme="dark" can also be put on a single element (3D viewports stay dark). */
+:root, [data-theme="dark"] {
+  color-scheme: dark;
+  --color-zinc-50: oklch(98.5% 0 none);
+  --color-zinc-100: oklch(96.7% 0.001 286.375);
+  --color-zinc-200: oklch(92% 0.004 286.32);
+  --color-zinc-300: oklch(87.1% 0.006 286.286);
+  --color-zinc-400: oklch(70.5% 0.015 286.067);
+  --color-zinc-500: oklch(65.5% 0.016 285.938);
+  --color-zinc-600: oklch(44.2% 0.017 285.786);
+  --color-zinc-700: oklch(37% 0.013 285.805);
+  --color-zinc-800: oklch(27.4% 0.006 286.033);
+  --color-zinc-900: oklch(21% 0.006 285.885);
+  --color-zinc-950: oklch(14.1% 0.005 285.823);
+  --color-emerald-50: oklch(97.9% 0.021 166.113);
+  --color-emerald-100: oklch(95% 0.052 163.051);
+  --color-emerald-200: oklch(90.5% 0.093 164.15);
+  --color-emerald-300: oklch(84.5% 0.143 164.978);
+  --color-emerald-400: oklch(76.5% 0.177 163.223);
+  --color-emerald-800: oklch(43.2% 0.095 166.913);
+  --color-emerald-900: oklch(37.8% 0.077 168.94);
+  --color-emerald-950: oklch(26.2% 0.051 172.552);
+  --color-sky-50: oklch(97.7% 0.013 236.62);
+  --color-sky-100: oklch(95.1% 0.026 236.824);
+  --color-sky-200: oklch(90.1% 0.058 230.902);
+  --color-sky-300: oklch(82.8% 0.111 230.318);
+  --color-sky-400: oklch(74.6% 0.16 232.661);
+  --color-sky-800: oklch(44.3% 0.11 240.79);
+  --color-sky-900: oklch(39.1% 0.09 240.876);
+  --color-sky-950: oklch(29.3% 0.066 243.157);
+  --color-amber-50: oklch(98.7% 0.022 95.277);
+  --color-amber-100: oklch(96.2% 0.059 95.617);
+  --color-amber-200: oklch(92.4% 0.12 95.746);
+  --color-amber-300: oklch(87.9% 0.169 91.605);
+  --color-amber-400: oklch(82.8% 0.189 84.429);
+  --color-amber-800: oklch(47.3% 0.137 46.201);
+  --color-amber-900: oklch(41.4% 0.112 45.904);
+  --color-amber-950: oklch(27.9% 0.077 45.635);
+  --color-red-50: oklch(97.1% 0.013 17.38);
+  --color-red-100: oklch(93.6% 0.032 17.717);
+  --color-red-200: oklch(88.5% 0.062 18.334);
+  --color-red-300: oklch(80.8% 0.114 19.571);
+  --color-red-400: oklch(70.4% 0.191 22.216);
+  --color-red-800: oklch(44.4% 0.177 26.899);
+  --color-red-900: oklch(39.6% 0.141 25.723);
+  --color-red-950: oklch(25.8% 0.092 26.042);
+  --color-violet-50: oklch(96.9% 0.016 293.756);
+  --color-violet-100: oklch(94.3% 0.029 294.588);
+  --color-violet-200: oklch(89.4% 0.057 293.283);
+  --color-violet-300: oklch(81.1% 0.111 293.571);
+  --color-violet-400: oklch(70.2% 0.183 293.541);
+  --color-violet-800: oklch(43.2% 0.232 292.759);
+  --color-violet-900: oklch(38% 0.189 293.745);
+  --color-violet-950: oklch(28.3% 0.141 291.089);
+  --color-pink-50: oklch(97.1% 0.014 343.198);
+  --color-pink-100: oklch(94.8% 0.028 342.258);
+  --color-pink-200: oklch(89.9% 0.061 343.231);
+  --color-pink-300: oklch(82.3% 0.12 346.018);
+  --color-pink-400: oklch(71.8% 0.202 349.761);
+  --color-pink-800: oklch(45.9% 0.187 3.815);
+  --color-pink-900: oklch(40.8% 0.153 2.432);
+  --color-pink-950: oklch(28.4% 0.109 3.907);
+  --color-line: rgb(255 255 255 / .07);
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --color-zinc-950: #f3f4f6;
+  --color-zinc-900: #ffffff;
+  --color-zinc-800: #e7e9ee;
+  --color-zinc-700: #d2d6de;
+  --color-zinc-600: #a3a9b5;
+  --color-zinc-500: #5b626e;
+  --color-zinc-400: #525967;
+  --color-zinc-300: #3a404c;
+  --color-zinc-200: #262b35;
+  --color-zinc-100: #171b23;
+  --color-zinc-50: #0b0e14;
+  --color-emerald-50: oklch(26.2% 0.051 172.552);
+  --color-emerald-100: oklch(37.8% 0.077 168.94);
+  --color-emerald-200: oklch(43.2% 0.095 166.913);
+  --color-emerald-300: oklch(50.8% 0.118 165.612);
+  --color-emerald-400: oklch(50.8% 0.118 165.612);
+  --color-emerald-800: oklch(90.5% 0.093 164.15);
+  --color-emerald-900: oklch(95% 0.052 163.051);
+  --color-emerald-950: oklch(97.9% 0.021 166.113);
+  --color-sky-50: oklch(29.3% 0.066 243.157);
+  --color-sky-100: oklch(39.1% 0.09 240.876);
+  --color-sky-200: oklch(44.3% 0.11 240.79);
+  --color-sky-300: oklch(50% 0.134 242.749);
+  --color-sky-400: oklch(50% 0.134 242.749);
+  --color-sky-800: oklch(90.1% 0.058 230.902);
+  --color-sky-900: oklch(95.1% 0.026 236.824);
+  --color-sky-950: oklch(97.7% 0.013 236.62);
+  --color-amber-50: oklch(27.9% 0.077 45.635);
+  --color-amber-100: oklch(41.4% 0.112 45.904);
+  --color-amber-200: oklch(47.3% 0.137 46.201);
+  --color-amber-300: oklch(55.5% 0.163 48.998);
+  --color-amber-400: oklch(55.5% 0.163 48.998);
+  --color-amber-800: oklch(92.4% 0.12 95.746);
+  --color-amber-900: oklch(96.2% 0.059 95.617);
+  --color-amber-950: oklch(98.7% 0.022 95.277);
+  --color-red-50: oklch(25.8% 0.092 26.042);
+  --color-red-100: oklch(39.6% 0.141 25.723);
+  --color-red-200: oklch(44.4% 0.177 26.899);
+  --color-red-300: oklch(50.5% 0.213 27.518);
+  --color-red-400: oklch(57.7% 0.245 27.325);
+  --color-red-800: oklch(88.5% 0.062 18.334);
+  --color-red-900: oklch(93.6% 0.032 17.717);
+  --color-red-950: oklch(97.1% 0.013 17.38);
+  --color-violet-50: oklch(28.3% 0.141 291.089);
+  --color-violet-100: oklch(38% 0.189 293.745);
+  --color-violet-200: oklch(43.2% 0.232 292.759);
+  --color-violet-300: oklch(49.1% 0.27 292.581);
+  --color-violet-400: oklch(54.1% 0.281 293.009);
+  --color-violet-800: oklch(89.4% 0.057 293.283);
+  --color-violet-900: oklch(94.3% 0.029 294.588);
+  --color-violet-950: oklch(96.9% 0.016 293.756);
+  --color-pink-50: oklch(28.4% 0.109 3.907);
+  --color-pink-100: oklch(40.8% 0.153 2.432);
+  --color-pink-200: oklch(45.9% 0.187 3.815);
+  --color-pink-300: oklch(52.5% 0.223 3.958);
+  --color-pink-400: oklch(59.2% 0.249 0.584);
+  --color-pink-800: oklch(89.9% 0.061 343.231);
+  --color-pink-900: oklch(94.8% 0.028 342.258);
+  --color-pink-950: oklch(97.1% 0.014 343.198);
+  --color-line: rgb(15 23 42 / .10);
+}
+[data-theme="dark"]:not(:root) { color: var(--color-zinc-100); }
 html, body, #root { height: 100%; }
 body {
-  font-family: "Pretendard", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Noto Sans KR", "Malgun Gothic", sans-serif;
+  font-family: "Pretendard Variable", "Pretendard", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Noto Sans KR", "Malgun Gothic", sans-serif;
   -webkit-tap-highlight-color: transparent;
-  background: #09090b;
+  background: var(--color-zinc-950);
+  color: var(--color-zinc-100);
   word-break: keep-all;          /* Korean: wrap between words, not inside them */
   overflow-wrap: anywhere;
 }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
-::-webkit-scrollbar-thumb { background: #27272a; border-radius: 8px; border: 2px solid #09090b; }
+::-webkit-scrollbar-thumb { background: var(--color-zinc-700); border-radius: 8px; border: 2px solid var(--color-zinc-950); }
 ::-webkit-scrollbar-track { background: transparent; }
 
 /* buttons: min 44px touch height */
 .btn { @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 text-[15px] font-semibold select-none transition active:scale-[.97] disabled:opacity-35 disabled:active:scale-100 disabled:cursor-not-allowed; }
 .btn-sm { @apply min-h-9 rounded-lg px-3 text-sm; }
 .btn-lg { @apply min-h-16 text-lg; }
-.btn-primary { @apply bg-emerald-600 text-white hover:bg-emerald-500 shadow-[0_1px_0_rgba(255,255,255,.12)_inset]; }
+.btn-primary { @apply bg-zinc-100 text-zinc-900 hover:bg-zinc-200; }
 .btn-danger { @apply bg-red-600 text-white hover:bg-red-500; }
 .btn-warn { @apply bg-amber-500 text-black hover:bg-amber-400; }
-.btn-ghost { @apply bg-zinc-800/80 text-zinc-100 hover:bg-zinc-700/80 ring-1 ring-inset ring-white/5; }
+.btn-ghost { @apply bg-zinc-800/70 text-zinc-100 hover:bg-zinc-700/80 ring-1 ring-inset ring-line; }
 .btn-quiet { @apply bg-transparent text-zinc-300 hover:bg-zinc-800; }
 
 /* surfaces */
-.card { @apply rounded-2xl border border-zinc-800/80 bg-zinc-900/60 p-4; }
+.card { @apply rounded-2xl border border-zinc-800/80 bg-zinc-900/70 p-4; }
+:root[data-theme="light"] .card { box-shadow: 0 1px 2px rgb(15 23 42 / .05); }
 .card-h { @apply mb-3 flex min-h-8 flex-wrap items-center gap-2; }
-.card-t { @apply flex items-center gap-2 text-[13px] font-semibold tracking-wide text-zinc-200; }
+.card-t { @apply flex items-center gap-2 text-[15px] font-semibold tracking-wide text-zinc-200; }
 .card-t > svg { @apply text-zinc-500; }
 .sub { @apply text-xs text-zinc-500; }
 .label { @apply text-xs font-medium text-zinc-400; }
-.input { @apply min-h-10 w-full rounded-lg border border-zinc-700/80 bg-zinc-950/60 px-3 py-2 text-sm transition placeholder:text-zinc-600 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 disabled:opacity-40; }
+.input { @apply min-h-10 w-full rounded-lg border border-zinc-700/80 bg-zinc-950/60 px-3 py-2 text-sm transition placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none focus:ring-2 focus:ring-zinc-500/25 disabled:opacity-40; }
 .chip { @apply inline-flex items-center gap-1.5 rounded-md bg-zinc-800/80 px-2 py-0.5 text-xs text-zinc-300; }
 .kv { @apply flex items-center justify-between gap-3 py-1.5 text-sm; }
 .kv > :first-child { @apply text-zinc-400; }
@@ -41,3 +183,10 @@ fieldset.contents-fieldset { display: contents; }
 /* compact forms (3D inspector): collapse the responsive grids to 2 columns */
 .compact [class*="grid-cols-"] { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
 .compact [class*="col-span-"] { grid-column: 1 / -1 !important; }
+
+:focus-visible { outline: 2px solid var(--color-sky-400); outline-offset: 2px; }
+input[type="range"] { accent-color: var(--color-zinc-200); }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+@keyframes pop { from { opacity: 0; transform: translateY(6px) } }
+.pop { animation: pop .16s ease-out; }
+@media print { aside, header, nav { display: none !important } }

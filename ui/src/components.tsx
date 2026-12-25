@@ -75,7 +75,7 @@ export function ErrorBar({ err }: { err: string | null }) {
 }
 
 export function fmtTs(ts: number) {
-  return new Date(ts * 1000).toLocaleString('ko-KR', { hour12: false })
+  return new Date(ts * 1000).toLocaleString(document.documentElement.lang === 'en' ? 'en-GB' : 'ko-KR', { hour12: false })
 }
 
 /* ---------------------------------------------------------------- layout */
@@ -114,7 +114,7 @@ export function Stat({ k, v, unit, warn, h, tone }: { k: ReactNode; v: ReactNode
   const desc = useHelp()(h)
   return (
     <div {...tip(desc && <TipBody title={k} desc={desc} />)}
-      className={`rounded-xl bg-zinc-950/50 px-3 py-2 ring-1 ring-inset ${warn ? 'ring-amber-500/50' : 'ring-white/5'} ${desc ? 'cursor-help' : ''}`}>
+      className={`rounded-xl bg-zinc-950/50 px-3 py-2 ring-1 ring-inset ${warn ? 'ring-amber-500/50' : 'ring-line'} ${desc ? 'cursor-help' : ''}`}>
       <div className="truncate text-[11px] text-zinc-500">{k}</div>
       <div className={`text-xl font-semibold leading-tight tabular-nums ${warn ? 'text-amber-400' : tone === 'accent' ? 'text-emerald-300' : 'text-zinc-50'}`}>
         {v}{unit && <span className="ml-0.5 text-xs font-normal text-zinc-500">{unit}</span>}
@@ -139,10 +139,10 @@ export function Segmented<T extends string>({ value, options, onChange, size = '
   value: T; options: { v: T; label: ReactNode }[]; onChange: (v: T) => void; size?: 'sm' | 'md'
 }) {
   return (
-    <div className="inline-flex flex-wrap gap-1 rounded-xl bg-zinc-950/60 p-1 ring-1 ring-inset ring-white/5">
+    <div className="inline-flex flex-wrap gap-1 rounded-xl bg-zinc-950/60 p-1 ring-1 ring-inset ring-line">
       {options.map((o) => (
         <button key={o.v} type="button" onClick={() => onChange(o.v)}
-          className={`rounded-lg font-medium transition ${size === 'sm' ? 'px-2.5 py-1 text-xs' : 'min-h-9 px-3.5 text-sm'} ${o.v === value ? 'bg-emerald-600 text-white shadow' : 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'}`}>
+          className={`rounded-lg font-medium transition ${size === 'sm' ? 'px-2.5 py-1 text-xs' : 'min-h-9 px-3.5 text-sm'} ${o.v === value ? 'bg-zinc-100 text-zinc-900 shadow' : 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'}`}>
           {o.label}
         </button>
       ))}

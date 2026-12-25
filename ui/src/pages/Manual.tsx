@@ -58,7 +58,7 @@ export default function Manual({ snap }: { snap: Snapshot }) {
           {!fixed && (
             <label className="mt-4 flex items-center gap-3">
               <span className="text-sm text-zinc-400">{t('속도')}</span>
-              <input type="range" min={5} max={100} step={5} value={speed} onChange={(e) => setSpeed(+e.target.value)} className="h-10 flex-1 accent-emerald-500" />
+              <input type="range" min={5} max={100} step={5} value={speed} onChange={(e) => setSpeed(+e.target.value)} className="h-10 flex-1" />
               <span className="w-14 rounded-lg bg-zinc-950/60 py-1 text-center font-semibold tabular-nums">{speed}%</span>
             </label>
           )}

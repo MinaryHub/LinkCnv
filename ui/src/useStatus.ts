@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, type Snapshot } from './api'
 
+/* While the program is being replaced the connection drops on purpose. */
+const KEY = 'linkcnv.updating'
+export const beginUpdate = () => { try { sessionStorage.setItem(KEY, String(Date.now())) } catch { /* ignore */ } }
+export const endUpdate = () => { try { sessionStorage.removeItem(KEY) } catch { /* ignore */ } }
+export const updatingFor = () => { try { return Date.now() - Number(sessionStorage.getItem(KEY) ?? 0) } catch { return Infinity } }
+export const isUpdating = () => updatingFor() < 5 * 60_000
+
 export type WsEvent = { type: string; data: any; at: number }
 
 export function useStatus() {
@@ -10,6 +17,7 @@ export function useStatus() {
   const retry = useRef<number | undefined>(undefined)
   const connectedRef = useRef(false)
   const lastAt = useRef(Date.now())
+  const version = useRef<string | undefined>(undefined)
   const [online, setOnline] = useState(true)      // fresh data within the last 3 s
 
   useEffect(() => {
@@ -29,7 +37,12 @@ export function useStatus() {
       ws.onmessage = (m) => {
         const msg = JSON.parse(m.data)
         got()
-        if (msg.type === 'status') setSnap(msg.data)
+        if (msg.type === 'status') {
+          // the controller came back with another program version: load the matching screens
+          if (version.current && msg.data.version !== version.current) { endUpdate(); location.reload(); return }
+          version.current = msg.data.version
+          setSnap(msg.data)
+        }
         else setEvents((e) => [{ ...msg, at: Date.now() }, ...e].slice(0, 100))
       }
       ws.onclose = () => {

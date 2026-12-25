@@ -48,23 +48,16 @@ export default function Wizard({ snap }: { snap: Snapshot }) {
   const set = <K extends keyof A>(k: K, v: A[K]) => setA((x) => ({ ...x, [k]: v }))
   const go = (n: number) => { if (n === 3) run(async () => { setRes(await api.wizard(a)); setStep(3) }); else setStep(n) }
   const busyRun = snap.state === 'running' || snap.state === 'manual'
-  const apply = () => run(async () => { await api.saveProfile(res!.profile); if (res!.ok) setStep(4); else nav('/profile') })
-  const backup = async () => {
-    const p = await api.profile()
-    const url = URL.createObjectURL(new Blob([JSON.stringify(p, null, 2)], { type: 'application/json' }))
-    const el = document.createElement('a')
-    el.href = url; el.download = `${p.module.id}-${new Date().toISOString().slice(0, 10)}.json`; el.click()
-    URL.revokeObjectURL(url)
-  }
+  const apply = () => run(async () => { await api.saveProfile(res!.profile, 'wizard'); if (res!.ok) setStep(4); else nav('/profile') })
   const valid = a.length_mm >= 300 && a.length_mm <= 20000 && a.width_mm >= 100 && a.width_mm <= 3000 && a.speed_m_min > 0 && a.speed_m_min <= 200
 
   return (
     <div className="mx-auto max-w-4xl">
-      <PageHeader icon="check" title={t('쉬운 설정')} sub={t('몇 가지만 고르면 나머지는 자동으로 채워집니다.')}
+      <PageHeader icon="wand" title={t('쉬운 설정')} sub={t('몇 가지만 고르면 나머지는 자동으로 채워집니다.')}
         actions={<Link to="/profile" className="btn btn-sm btn-quiet">{t('상세 설정')}</Link>} />
       <ol className="mb-4 grid grid-cols-5 gap-1.5">
         {STEPS.map((s, i) => (
-          <li key={s} aria-current={i === step ? 'step' : undefined} className={`border-t-4 pt-1.5 text-center text-xs sm:text-sm ${i === step ? 'border-emerald-500 font-semibold text-zinc-50' : i < step ? 'border-emerald-800 text-zinc-400' : 'border-zinc-800 text-zinc-500'}`}>{t(s)}</li>
+          <li key={s} aria-current={i === step ? 'step' : undefined} className={`border-t-4 pt-1.5 text-center text-xs sm:text-sm ${i === step ? 'border-zinc-100 font-semibold text-zinc-50' : i < step ? 'border-zinc-500 text-zinc-400' : 'border-zinc-800 text-zinc-500'}`}>{t(s)}</li>
         ))}
       </ol>
       <div className="mb-3"><ErrorBar err={err} /></div>
@@ -147,8 +140,7 @@ export default function Wizard({ snap }: { snap: Snapshot }) {
             </Card>
           )}
           <div className="card flex flex-wrap items-center gap-3 !border-amber-700/50">
-            <div className="min-w-0 flex-1 text-sm text-zinc-300">{busyRun ? t('운전 중에는 적용할 수 없습니다. 먼저 정지하세요.') : t('적용하면 지금 설정을 바꿉니다. 이름표(ID)·PIN·네트워크 설정은 그대로 둡니다.')}</div>
-            <button className="btn btn-sm btn-ghost" onClick={() => run(backup)}><Icon name="save" size={15} />{t('지금 설정 저장해 두기')}</button>
+            <div className="min-w-0 flex-1 text-sm text-zinc-300">{busyRun ? t('운전 중에는 적용할 수 없습니다. 먼저 정지하세요.') : t('적용하면 지금 설정을 바꿉니다. 지금 설정은 버전 관리에 남아 있어 언제든 돌아올 수 있습니다.')}</div>
           </div>
         </div>
       )}
@@ -224,7 +216,7 @@ function Tiles({ value, onChange, options }: { value: string; onChange: (v: stri
     <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3">
       {options.map(([id, label, desc]) => (
         <button key={id} type="button" aria-pressed={value === id} onClick={() => onChange(id)}
-          className={`min-h-20 rounded-xl p-3.5 text-left ring-1 ring-inset transition ${value === id ? 'bg-emerald-500/15 ring-2 ring-emerald-500' : 'bg-zinc-950/40 ring-white/10 hover:bg-zinc-800/70'}`}>
+          className={`min-h-20 rounded-xl p-3.5 text-left ring-1 ring-inset transition ${value === id ? 'bg-zinc-800 ring-2 ring-zinc-100' : 'bg-zinc-950/40 ring-line hover:bg-zinc-800/70'}`}>
           <div className="text-[17px] font-semibold text-zinc-50">{t(label)}</div>
           <div className="mt-0.5 text-sm text-zinc-400">{t(desc)}</div>
         </button>
@@ -242,7 +234,7 @@ function Num({ label, unit, v, min, max, hardMax, step, on, hint }: { label: str
     <label className="mt-3 block first:mt-0">
       <div className="flex items-baseline justify-between"><span className="text-[15px] font-medium">{t(label)}</span>{hint && <span className="sub">{hint}</span>}</div>
       <div className="mt-1 flex items-center gap-3">
-        <input type="range" className="h-10 min-w-0 flex-1 accent-emerald-500" min={min} max={max} step={step} value={Math.min(max, v)} onChange={(e) => on(+e.target.value)} />
+        <input type="range" className="h-10 min-w-0 flex-1" min={min} max={max} step={step} value={Math.min(max, v)} onChange={(e) => on(+e.target.value)} />
         <input type="number" className="input !w-24 text-right" min={min} max={hardMax} value={v} onChange={(e) => on(+e.target.value)} /><span className="w-12 text-sm text-zinc-400">{unit}</span>
       </div>
     </label>

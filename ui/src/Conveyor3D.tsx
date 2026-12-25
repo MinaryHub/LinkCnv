@@ -142,7 +142,7 @@ export default function Conveyor3D({ snap, className = "h-[280px] sm:h-[340px]" 
   const typeLbl = lbl(TYPE_LABEL[type] ?? type)
 
   return (
-    <div ref={box} className={`relative ${className} touch-none select-none overflow-hidden rounded-xl bg-[radial-gradient(ellipse_at_50%_40%,#27272a_0%,#18181b_55%,#09090b_100%)]`}
+    <div ref={box} data-theme="dark" className={`relative ${className} touch-none select-none overflow-hidden rounded-xl bg-[radial-gradient(ellipse_at_50%_40%,#27272a_0%,#18181b_55%,#09090b_100%)]`}
       style={{ perspective: 1000, cursor: drag.current ? 'grabbing' : 'grab' }}
       onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
       onDoubleClick={() => setView(PRESETS.iso)}>

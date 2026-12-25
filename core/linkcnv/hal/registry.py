@@ -6,6 +6,8 @@ from .sim import SimDriver
 
 
 def make_driver(cfg: DriverCfg) -> Driver:
+    # drivers may add their own params: work on a copy, never on the saved profile
+    cfg = cfg.model_copy(update={"params": {k: v for k, v in cfg.params.items() if k != "stopper_chs"}})
     if cfg.kind == DriverKind.sim:
         return SimDriver(cfg.name, cfg.params)
     if cfg.kind == DriverKind.gpio:

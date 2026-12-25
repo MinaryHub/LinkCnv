@@ -1,4 +1,7 @@
 export type Snapshot = {
+  version?: string
+  counts_since?: number
+  last_hour?: number
   module: { id: string; name: string; type: string; length_mm: number; width_mm: number }
   state: 'init' | 'idle' | 'running' | 'jam' | 'fault' | 'manual' | 'estop'
   recipe: string
@@ -55,6 +58,9 @@ export type WizardResult = {
   wiring: { what: string; where: string; name: string }[]
   speed: { pct: number; m_min: number; max_m_min: number }
 }
+export type ConfigVersion = { id: number; ts: number; source: string; role: string | null; note: string; pinned: boolean; changes: number; hash: string }
+export type ConfigChange = { path: string; op: 'add' | 'remove' | 'change'; before: unknown; after: unknown }
+export type ConfigVersionDetail = ConfigVersion & { data: Profile; previous: number | null; diff: ConfigChange[]; restore_diff: ConfigChange[] }
 export type AnalogDeviceMeta = { id: string; label: string; drivers: string[]; defaults: Record<string, any>; hint: string }
 export type Presets = {
   sensor_roles: SensorRoleMeta[]; sensor_kinds: { id: string; label: string; label_en: string }[]
@@ -93,7 +99,16 @@ export const api = {
   ack: (code: string) => req('POST', `/api/alarms/${code}/ack`),
   events: (limit = 200) => req<{ id: number; ts: number; kind: string; data: any }[]>('GET', `/api/events?limit=${limit}`),
   profile: () => req<Profile>('GET', '/api/config/profile'),
-  saveProfile: (p: Profile) => req('PUT', '/api/config/profile', p),
+  saveProfile: (p: Profile, source: 'edit' | 'wizard' | '3d' = 'edit', note = '') =>
+    req<{ ok: boolean; state: string; version: number }>('PUT', `/api/config/profile?source=${source}&note=${encodeURIComponent(note)}`, p),
+  versions: {
+    list: () => req<{ current: number | null; versions: ConfigVersion[] }>('GET', '/api/config/versions'),
+    get: (id: number) => req<ConfigVersionDetail>('GET', `/api/config/versions/${id}`),
+    label: (id: number, note: string, pinned: boolean) => req('PATCH', `/api/config/versions/${id}`, { note, pinned }),
+    restore: (id: number) => req<{ version: number; state: string }>('POST', `/api/config/versions/${id}/restore`),
+    import: (d: unknown) => req<{ version: number; state: string }>('POST', '/api/config/import', d),
+  },
+  clearCounts: () => req('POST', '/api/control/clear_counts'),
   validate: (p: Profile) => req('POST', '/api/config/profile/validate', p),
   templates: () => req<{ file: string; id?: string; name?: string; type?: string; error?: string }[]>('GET', '/api/config/profiles'),
   template: (file: string) => req<Profile>('GET', `/api/config/profiles/${file}`),
@@ -115,6 +130,7 @@ export const api = {
     check: () => req<any>('POST', '/api/ota/check'),
     apply: () => req<any>('POST', '/api/ota/apply'),
     rollback: () => req<any>('POST', '/api/ota/rollback'),
+    switch: (tag: string) => req<any>('POST', '/api/ota/switch', { tag }),
   },
 }
 

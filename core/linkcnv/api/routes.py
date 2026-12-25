@@ -2,12 +2,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from .. import __version__
 from ..config import Profile, list_profiles, load_profile, profiles_dir, save_profile
 from ..config.presets import catalogue, lint_profile
+from ..config.versions import diff, fingerprint, restore, snapshot
 from ..config.wizard import WizardAnswers, build_profile
 from .auth import PERMISSIONS, allowed, request_role, require
 from .auth import login as auth_login
@@ -78,6 +79,14 @@ async def set_speed(req: SpeedReq, _role: str = require("run")) -> dict:
     except Exception as e:  # noqa: BLE001
         raise _err(e) from e
     await ctx().store.add("command", {"action": "speed", "result": res})
+    return res
+
+
+@router.post("/control/clear_counts")
+async def clear_counts(_role: str = require("run")) -> dict:
+    """Set the item counters back to zero (start of a shift)."""
+    res = await ctx().controller.send("clear_counts")
+    await ctx().store.add("command", {"action": "clear_counts", "result": res})
     return res
 
 
@@ -186,18 +195,104 @@ async def get_profile(request: Request) -> dict:
 
 
 @router.put("/config/profile")
-async def put_profile(profile: Profile, _role: str = require("config")) -> dict:
+async def put_profile(profile: Profile, note: str = Query("", max_length=200),
+                      source: str = Query("edit", pattern="^(edit|wizard|3d)$"),
+                      role: str = require("config")) -> dict:
     c = ctx().controller
-    if c.sm.state.value in ("running", "manual"):
-        raise HTTPException(409, "stop the conveyor before changing the configuration")
     # a masked secret coming back means "unchanged"
     for (new_obj, k), (cur_obj, _) in zip(_secrets(profile), _secrets(c.profile), strict=True):
         if getattr(new_obj, k) == SECRET_MASK:
             setattr(new_obj, k, getattr(cur_obj, k))
+    return await _activate(profile, source, role, note)
+
+
+async def _activate(profile: Profile, source: str, role: str, note: str = "") -> dict:
+    """Save + restart the controller with a configuration, and keep it in the history."""
+    c, store = ctx().controller, ctx().store
+    if c.sm.state.value in ("running", "manual"):
+        raise HTTPException(409, "stop the conveyor before changing the configuration")
     save_profile(profile)
     await c.reload(profile)
-    await ctx().store.add("config", {"action": "profile_saved", "module": profile.module.id})
-    return {"ok": True, "state": c.sm.state}
+    vid = await record_version(store, profile, source, role, note)
+    await store.add("config", {"action": "profile_saved", "module": profile.module.id,
+                               "version": vid, "source": source})
+    return {"ok": True, "state": c.sm.state, "version": vid}
+
+
+async def record_version(store, profile: Profile, source: str, role: str = "", note: str = "") -> int:
+    """New history entry, unless nothing changed since the latest one."""
+    data = snapshot(profile)
+    fp = fingerprint(data)
+    last = await store.config_version()
+    if last and last["hash"] == fp:
+        if note:
+            await store.label_config_version(last["id"], note, last["pinned"])
+        return last["id"]
+    if last is None:
+        source = "first"
+    return await store.add_config_version(data, fp, source, role, note,
+                                          len(diff(last["data"], data)) if last else 0)
+
+
+@router.get("/config/versions")
+async def config_versions(_role: str = require("config")) -> dict:
+    now = fingerprint(snapshot(ctx().controller.profile))
+    rows = await ctx().store.config_versions()
+    cur = next((r["id"] for r in rows if r["hash"] == now), None)
+    return {"current": cur, "versions": rows}
+
+
+async def _version(vid: int) -> dict:
+    v = await ctx().store.config_version(vid)
+    if v is None:
+        raise HTTPException(404, "version not found")
+    return v
+
+
+@router.get("/config/versions/{vid}")
+async def config_version(vid: int, _role: str = require("config")) -> dict:
+    """One version: its content, what it changed, and what restoring it would change now."""
+    v = await _version(vid)
+    rows = await ctx().store.config_versions()
+    prev = next((r["id"] for r in rows if r["id"] < vid), None)
+    before = (await _version(prev))["data"] if prev is not None else None
+    return {**v, "previous": prev, "diff": diff(before, v["data"]) if before else [],
+            "restore_diff": diff(snapshot(ctx().controller.profile), v["data"])}
+
+
+class VersionLabel(BaseModel):
+    note: str = Field("", max_length=200)
+    pinned: bool = False
+
+
+@router.patch("/config/versions/{vid}")
+async def label_version(vid: int, req: VersionLabel, _role: str = require("config")) -> dict:
+    if not await ctx().store.label_config_version(vid, req.note.strip(), req.pinned):
+        raise HTTPException(404, "version not found")
+    return {"ok": True}
+
+
+@router.post("/config/versions/{vid}/restore")
+async def restore_version(vid: int, role: str = require("config")) -> dict:
+    """Activate an earlier configuration. PINs and passwords stay as they are now."""
+    v = await _version(vid)
+    try:
+        profile = restore(v["data"], ctx().controller.profile)
+    except ValueError as e:
+        raise HTTPException(422, f"this version no longer fits the software: {e}") from e
+    return await _activate(profile, f"restore:{vid}", role)
+
+
+@router.post("/config/import")
+async def import_config(raw: dict, role: str = require("config")) -> dict:
+    """Activate an exported configuration file (PINs and passwords stay as they are now)."""
+    if not isinstance(raw.get("module"), dict) or not raw.get("drivers"):
+        raise HTTPException(422, "not a configuration file")
+    try:
+        profile = restore(raw, ctx().controller.profile)
+    except ValueError as e:
+        raise HTTPException(422, f"not a valid configuration: {e}") from e
+    return await _activate(profile, "import", role)
 
 
 @router.post("/config/profile/validate")
@@ -403,8 +498,15 @@ async def ota_check(_role: str = require("ota")) -> dict:
     return await ctx().ota.check()
 
 
+def _ota_allowed() -> None:
+    """Changing the program restarts the controller: never while something is moving."""
+    if ctx().controller.sm.state.value in ("running", "manual"):
+        raise HTTPException(409, "stop the conveyor before changing the program version")
+
+
 @router.post("/ota/apply")
 async def ota_apply(_role: str = require("ota")) -> dict:
+    _ota_allowed()
     try:
         return await ctx().ota.apply()
     except Exception as e:  # noqa: BLE001
@@ -413,7 +515,22 @@ async def ota_apply(_role: str = require("ota")) -> dict:
 
 @router.post("/ota/rollback")
 async def ota_rollback(_role: str = require("ota")) -> dict:
+    _ota_allowed()
     try:
         return await ctx().ota.rollback()
+    except Exception as e:  # noqa: BLE001
+        raise _err(e) from e
+
+
+class SwitchReq(BaseModel):
+    tag: str = Field(..., pattern=r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$")
+
+
+@router.post("/ota/switch")
+async def ota_switch(req: SwitchReq, _role: str = require("ota")) -> dict:
+    """Go to a program version that already ran healthily on this device."""
+    _ota_allowed()
+    try:
+        return await ctx().ota.switch(req.tag)
     except Exception as e:  # noqa: BLE001
         raise _err(e) from e

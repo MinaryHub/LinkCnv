@@ -26,7 +26,7 @@ export function OperatorPanel({ snap }: { snap: Snapshot }) {
   const tone = TONE[g.tone]
   const ok = can('run')
   return (
-    <section className="card flex flex-col gap-3">
+    <section className="card flex flex-col gap-4">
       <div className={`rounded-xl px-4 py-3.5 ring-1 ring-inset ${tone.box}`} aria-live="polite">
         <div className="flex items-start gap-3">
           <Icon name={tone.icon} size={26} className="mt-1 shrink-0" />
@@ -54,10 +54,10 @@ export function OperatorPanel({ snap }: { snap: Snapshot }) {
 
       {ok ? (
         <div className="grid grid-cols-2 gap-3">
-          <button className="btn !min-h-24 flex-col !gap-1 bg-emerald-600 !text-2xl text-white hover:bg-emerald-500" disabled={busy || !canStart(snap)}
+          <button className="btn !min-h-28 [@media(max-height:520px)]:!min-h-20 flex-col !gap-1 bg-emerald-600 !text-2xl text-white hover:bg-emerald-500" disabled={busy || !canStart(snap)}
             onClick={() => run(() => api.control('start'))}><Icon name="play" size={30} />{t('시작')}</button>
           {/* never disabled: stop must work whatever the screen thinks the state is */}
-          <button className={`btn !min-h-24 flex-col !gap-1 !text-2xl text-white ${snap.motors.some((m) => m.running) || snap.state === 'running' ? 'bg-red-600 hover:bg-red-500' : 'bg-red-900/50 hover:bg-red-800'}`}
+          <button className={`btn !min-h-28 [@media(max-height:520px)]:!min-h-20 flex-col !gap-1 !text-2xl ${snap.motors.some((m) => m.running) || snap.state === 'running' ? 'bg-red-600 text-white hover:bg-red-500' : 'bg-red-500/10 text-red-300 ring-2 ring-inset ring-red-500/50 hover:bg-red-500/20'}`}
             onClick={() => run(() => api.control('stop'))}><Icon name="stop" size={30} />{t('정지')}</button>
         </div>
       ) : <Guard perm="run" inline>{null}</Guard>}
@@ -84,17 +84,17 @@ function SpeedControl({ snap, disabled }: { snap: Snapshot; disabled: boolean })
     <fieldset disabled={disabled || busy} className="min-w-0">
       <div className="mb-1.5 flex items-baseline justify-between">
         <span className="label">{t('속도')}</span>
-        <span className="text-sm text-zinc-400"><b className="text-xl font-bold tabular-nums text-zinc-50">{full ? (full * sp.effective_pct / 100 * 0.06).toFixed(1) : sp.effective_pct}</b> {full ? 'm/min' : '%'}</span>
+        <span className="text-sm text-zinc-400"><b className="text-2xl font-bold tabular-nums text-zinc-50">{full ? (full * sp.effective_pct / 100 * 0.06).toFixed(1) : sp.effective_pct}</b> {full ? 'm/min' : '%'}</span>
       </div>
       <div className="flex gap-2">
         <button className="btn btn-ghost w-12 !px-0 text-2xl" aria-label={t('속도 낮추기')} disabled={sp.override <= 20} onClick={() => set(sp.override - 10)}>−</button>
-        <div className="grid flex-1 grid-cols-3 gap-1 rounded-xl bg-zinc-950/60 p-1 ring-1 ring-inset ring-white/5">
+        <div className="grid flex-1 grid-cols-3 gap-1 rounded-xl bg-zinc-950/60 p-1 ring-1 ring-inset ring-line">
           {SPEEDS.map((o) => {
             const v = o.v > 100 ? fast : o.v
             const on = sp.override === v && (o.v <= 100 || v > 100)
             return (
               <button key={o.v} type="button" disabled={o.v > 100 && v <= 100} onClick={() => set(v)}
-                className={`min-h-10 rounded-lg text-[15px] font-semibold transition disabled:opacity-30 ${on ? 'bg-emerald-600 text-white' : 'text-zinc-300 hover:bg-zinc-800'}`}>{lang === 'en' ? o.en : o.ko}</button>
+                className={`min-h-10 rounded-lg text-[15px] font-semibold transition disabled:opacity-30 ${on ? 'bg-zinc-100 text-zinc-900 shadow' : 'text-zinc-300 hover:bg-zinc-800'}`}>{lang === 'en' ? o.en : o.ko}</button>
             )
           })}
         </div>
@@ -117,7 +117,7 @@ function ModePicker({ snap, disabled }: { snap: Snapshot; disabled: boolean }) {
       <div className="flex flex-wrap gap-2">
         {names.map((n) => (
           <button key={n} type="button" aria-pressed={n === snap.recipe} onClick={() => n !== snap.recipe && run(() => api.recipe(n))}
-            className={`min-h-11 rounded-xl px-4 text-[15px] font-medium ring-1 ring-inset transition ${n === snap.recipe ? 'bg-emerald-500/15 text-emerald-200 ring-emerald-500/60' : 'bg-zinc-950/40 text-zinc-300 ring-white/10 hover:bg-zinc-800'}`}>{recipeName(n, lang)}</button>
+            className={`min-h-11 rounded-xl px-4 text-[15px] font-medium ring-1 ring-inset transition ${n === snap.recipe ? 'bg-zinc-100 text-zinc-900 ring-transparent' : 'bg-zinc-950/40 text-zinc-300 ring-line hover:bg-zinc-800'}`}>{recipeName(n, lang)}</button>
         ))}
       </div>
     </fieldset>

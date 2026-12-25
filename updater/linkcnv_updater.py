@@ -149,6 +149,22 @@ class Updater:
         self.busy = False
         self.progress = ""
         self.manifest: dict | None = self.state.get("manifest")
+        if not self.state.get("history"):
+            env = read_env(VERSION_ENV)
+            if env.get("LINKCNV_TAG"):
+                self._log(env.get("LINKCNV_IMAGE", ""), env["LINKCNV_TAG"], "ok", "install")
+
+    def _log(self, image: str, tag: str, result: str, action: str, notes: str = "") -> None:
+        """Program history shown in the UI; also the list of versions one may switch to."""
+        h = self.state.setdefault("history", [])
+        h.append({"ts": time.time(), "image": image, "tag": tag, "result": result, "action": action,
+                  "notes": notes})
+        self.state["history"] = h[-50:]
+        save_state(self.state)
+
+    def known(self) -> dict[str, str]:
+        """tag -> image of every version that has run healthily on this device."""
+        return {h["tag"]: h["image"] for h in self.state.get("history", []) if h["result"] == "ok"}
 
     def status(self) -> dict:
         env = read_env(VERSION_ENV)
@@ -164,6 +180,7 @@ class Updater:
             "busy": self.busy,
             "progress": self.progress,
             "manifest_url": MANIFEST_URL or None,
+            "history": self.state.get("history", [])[::-1],
         }
 
     def check(self) -> dict:
@@ -196,13 +213,30 @@ class Updater:
         asyncio.get_running_loop().run_in_executor(None, self._apply_blocking, image, tag)
         return {"ok": True, "started": True, "target": tag}
 
-    def _apply_blocking(self, image: str, tag: str) -> None:
+    async def switch(self, tag: str) -> dict:
+        """Go to an earlier (or later) version from the history - never to an arbitrary image."""
+        if self.busy:
+            raise RuntimeError("update already in progress")
+        image = self.known().get(tag)
+        if not image:
+            raise RuntimeError(f"version {tag} never ran on this device")
+        if tag == read_env(VERSION_ENV).get("LINKCNV_TAG"):
+            raise RuntimeError(f"version {tag} is already running")
+        asyncio.get_running_loop().run_in_executor(None, self._apply_blocking, image, tag, "switch")
+        return {"ok": True, "started": True, "target": tag}
+
+    def _apply_blocking(self, image: str, tag: str, action: str = "update") -> None:
         self.busy = True
         env = read_env(VERSION_ENV)
         prev = env.get("LINKCNV_TAG", "")
         try:
             self.progress = f"pulling {image}:{tag}"
-            sh("docker", "pull", f"{image}:{tag}", timeout=1800)
+            try:
+                sh("docker", "pull", f"{image}:{tag}", timeout=1800)
+            except RuntimeError:
+                if action != "switch":
+                    raise
+                sh("docker", "image", "inspect", f"{image}:{tag}")   # offline: the local copy will do
             self.progress = "switching"
             env.update(LINKCNV_PREV_IMAGE=env.get("LINKCNV_IMAGE", image), LINKCNV_IMAGE=image,
                        LINKCNV_TAG=tag, LINKCNV_PREV_TAG=prev)
@@ -214,9 +248,12 @@ class Updater:
             if self._wait_health():
                 self.state.update(pending=None, last_result=f"updated {prev} -> {tag}")
                 self.progress = "done"
+                notes = (self.manifest or {}).get("notes", "") if action == "update" else ""
+                self._log(image, tag, "ok", action, notes)
                 sh("docker", "image", "prune", "-f")
             else:
                 self.progress = "health check failed - rolling back"
+                self._log(image, tag, "failed", action)
                 self._rollback_to(prev)
                 self.state.update(pending=None, last_result=f"update to {tag} failed, rolled back to {prev}")
         except Exception as e:  # noqa: BLE001
@@ -261,6 +298,7 @@ class Updater:
             raise RuntimeError("no previous version to roll back to")
         self._rollback_to(prev)
         self.state["last_result"] = f"manual rollback to {prev}"
+        self._log(read_env(VERSION_ENV).get("LINKCNV_IMAGE", ""), prev, "ok", "rollback")
         save_state(self.state)
         return {"ok": True, "current_tag": prev}
 
@@ -298,6 +336,8 @@ async def serve(u: Updater) -> None:
                     res = await asyncio.get_running_loop().run_in_executor(None, u.check)
                 elif op == "apply":
                     res = await u.apply()
+                elif op == "switch":
+                    res = await u.switch(str(req.get("tag", "")))
                 elif op == "rollback":
                     res = await asyncio.get_running_loop().run_in_executor(None, u.rollback)
                 else:
