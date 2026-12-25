@@ -12,7 +12,7 @@
    - `ota_pub.key` → 각 장비의 `/etc/linkcnv/ota_pub.key`
 2. 업데이트 서버 정하기: 장비에서 접속되는 HTTPS 주소. 각 장비 `/etc/linkcnv/updater.env` 의 `LINKCNV_MANIFEST_URL` 에 적는다.
 3. 이미지가 비공개면 각 장비에서 `sudo docker login ghcr.io -u <github-user>` (`read:packages` 권한 토큰).
-4. 0.5.0 이전에 설치한 장비는 새 소스로 `sudo ./deploy/install.sh ghcr.io/knoxxr/linkcnv <버전>` 을 한 번 실행한다. 업데이터는 OTA 로 교체되지 않는다.
+4. 0.5.0 이전에 설치한 장비는 새 소스로 `sudo ./deploy/install.sh ghcr.io/minaryhub/linkcnv <버전>` 을 한 번 실행한다. 업데이터는 OTA 로 교체되지 않는다.
 
 **릴리스마다**
 1. `core/linkcnv/__init__.py` 와 `core/pyproject.toml` 의 버전을 올리고 `CHANGELOG.md` 에 `## <버전>` 항목을 쓴다(테스트가 일치를 확인).

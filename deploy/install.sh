@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # LinkCnv installer for Raspberry Pi OS (64-bit). Run as root:  sudo ./install.sh [image] [tag]
 set -euo pipefail
-IMAGE="${1:-ghcr.io/knoxxr/linkcnv}"
+IMAGE="${1:-ghcr.io/minaryhub/linkcnv}"
 TAG="${2:-latest}"
 SRC_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 
@@ -28,11 +28,14 @@ install -m 755 "$SRC_DIR/updater/linkcnv_updater.py" /opt/linkcnv/updater/linkcn
 install -m 644 "$SRC_DIR/deploy/linkcnv.service" "$SRC_DIR/deploy/linkcnv-updater.service" /etc/systemd/system/
 
 # first install, or an explicit tag on an existing device (the old one stays available for rollback)
-OLD_TAG="$(sed -n 's/^LINKCNV_TAG=//p' /etc/linkcnv/version.env 2>/dev/null || true)"
-if [ -z "$OLD_TAG" ] || { [ $# -ge 2 ] && [ "$OLD_TAG" != "$TAG" ]; }; then cat > /etc/linkcnv/version.env <<ENV
+VERSION_ENV="${LINKCNV_VERSION_ENV:-/etc/linkcnv/version.env}"
+old() { sed -n "s/^$1=//p" "$VERSION_ENV" 2>/dev/null || true; }
+OLD_TAG="$(old LINKCNV_TAG)"; OLD_IMAGE="$(old LINKCNV_IMAGE)"
+if [ -z "$OLD_TAG" ] || { [ $# -ge 2 ] && [ "$OLD_IMAGE:$OLD_TAG" != "$IMAGE:$TAG" ]; }; then cat > "$VERSION_ENV" <<ENV
 LINKCNV_IMAGE=$IMAGE
 LINKCNV_TAG=$TAG
 LINKCNV_PREV_TAG=$OLD_TAG
+LINKCNV_PREV_IMAGE=$OLD_IMAGE
 ENV
 fi
 [ -f /etc/linkcnv/updater.env ] || cat > /etc/linkcnv/updater.env <<ENV

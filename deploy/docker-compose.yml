@@ -1,7 +1,7 @@
 # /opt/linkcnv/docker-compose.yml  — image tag comes from /etc/linkcnv/version.env (managed by updater)
 services:
   core:
-    image: ${LINKCNV_IMAGE:-ghcr.io/knoxxr/linkcnv}:${LINKCNV_TAG:-latest}
+    image: ${LINKCNV_IMAGE:-ghcr.io/minaryhub/linkcnv}:${LINKCNV_TAG:-latest}
     container_name: linkcnv-core
     restart: unless-stopped
     network_mode: host            # :8080 UI/API, mDNS, Modbus TCP
