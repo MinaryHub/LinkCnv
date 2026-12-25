@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="LinkCnv">
+  <title>LinkCnv</title>
+  <!-- A conveyor seen from the side is a chain link: the belt is the link, its rollers are the
+       ends of the neighbouring links, and the parcel rides on top. -->
+  <defs><clipPath id="tile"><rect width="512" height="512" rx="116"/></clipPath></defs>
+  <g clip-path="url(#tile)">
+    <rect width="512" height="512" fill="#12171f"/>
+    <path d="M-40 326H152M360 326H552" stroke="#12b981" stroke-width="50" stroke-linecap="round"/>
+    <rect x="80" y="254" width="352" height="144" rx="72" fill="none" stroke="#12171f" stroke-width="62"/>
+    <path d="M100 326H152M360 326H412" stroke="#12b981" stroke-width="50" stroke-linecap="round"/>
+    <rect x="80" y="254" width="352" height="144" rx="72" fill="none" stroke="#f5f6f8" stroke-width="36"/>
+    <path d="M182 90h148a14 14 0 0 1 14 14v132H168V104a14 14 0 0 1 14-14z" fill="#f7a51c"/>
+    <path d="M236 90h40v60l-20-13-20 13z" fill="#12171f" fill-opacity=".85"/>
+  </g>
+</svg>

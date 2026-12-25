@@ -130,7 +130,7 @@ export function EditPanel({ draft, up, dirty, locked, busy, err, onSave, onRever
         <div className="flex flex-wrap items-center gap-1.5">
           {!hasKind('stopper') && chip(`+ ${t('스토퍼')}`, false, () => addActuator('stopper'))}
           {!hasKind('lamp') && chip(`+ ${t('경광등')}`, false, () => addActuator('lamp'))}
-          {chip(`+ ${t('출력')}`, false, () => addActuator('generic'))}
+          {chip(`+ ${t('출력 장치')}`, false, () => addActuator('generic'))}
           <select className="input !w-auto !py-1 text-xs" value="" onChange={(e) => {
             const mt = presets?.motor_types.find((m) => m.id === e.target.value)
             if (!mt) return

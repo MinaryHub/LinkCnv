@@ -1,0 +1,14 @@
+{
+  "name": "LinkCnv",
+  "short_name": "LinkCnv",
+  "description": "컨베이어를 쉽게 설정하고 운전하는 라즈베리파이 제어기",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#12171f",
+  "theme_color": "#12171f",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

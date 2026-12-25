@@ -15,7 +15,7 @@ type A = {
   io: 'sim' | 'gpio' | 'modbus_tcp'; io_host: string; drive: string; vendor: string; serial_port: string
   gear_ratio: number | null; pulley_dia_mm: number | null; stopper: boolean; lamp: boolean; overload_contact: boolean
 }
-const STEPS = ['컨베이어', '크기와 속도', '연결', '확인', '시운전 점검']
+const STEPS = ['컨베이어', '크기와 속도', '연결', '내용 확인', '시운전 점검']
 const TYPES: [string, string, string][] = [
   ['belt', '벨트', '벨트 위에 물품을 올려 옮깁니다'], ['roller', '롤러', '구동 롤러로 상자·파레트를 옮깁니다'],
   ['chain', '체인', '무거운 파레트를 체인으로 옮깁니다'], ['diverter', '분기', '물품을 옆 라인으로 나눕니다'],
@@ -134,7 +134,7 @@ export default function Wizard({ snap }: { snap: Snapshot }) {
               <table className="w-full text-sm">
                 <thead><tr className="text-left text-xs text-zinc-500"><th className="py-1 font-medium">{t('장치')}</th><th className="font-medium">{t('연결할 곳')}</th><th className="font-medium">{t('이름')}</th></tr></thead>
                 <tbody className="divide-y divide-zinc-800">
-                  {res.wiring.map((w, i) => <tr key={i}><td className="py-2 pr-3">{t(w.what)}</td><td className="pr-3 font-mono font-semibold text-emerald-300">{w.where}</td><td className="text-zinc-400">{w.name}</td></tr>)}
+                  {res.wiring.map((w, i) => <tr key={i}><td className="py-2 pr-3">{w.what.split(' · ').map(t).join(' · ')}</td><td className="pr-3 font-mono font-semibold text-emerald-300">{w.where}</td><td className="text-zinc-400">{w.name}</td></tr>)}
                 </tbody>
               </table>
             </Card>

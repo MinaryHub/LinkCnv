@@ -146,14 +146,7 @@ export default function App() {
   )
 }
 
-function Logo() {
-  return (
-    <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden className="shrink-0 text-zinc-50">
-      <rect width="34" height="34" rx="10" fill="currentColor" />
-      <g stroke="var(--color-zinc-900)" strokeWidth="2.6" strokeLinecap="round" fill="none"><path d="M9 21.5h16" /><path d="M12.5 12.5h7v5h-7z" strokeLinejoin="round" /><circle cx="11" cy="25.5" r=".7" /><circle cx="17" cy="25.5" r=".7" /><circle cx="23" cy="25.5" r=".7" /></g>
-    </svg>
-  )
-}
+const Logo = () => <img src="/favicon.svg" alt="" width={36} height={36} className="shrink-0" />
 
 function TopBar({ snap, connected }: { snap: Snapshot | null; connected: boolean }) {
   const { t } = useI18n()

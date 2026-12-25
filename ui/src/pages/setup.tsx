@@ -598,7 +598,7 @@ function MotorCard({ children, onDel }: { children: React.ReactNode; onDel: () =
 
 // ------------------------------------------------------------------ lint
 export function LintPanel({ p }: { p: Profile }) {
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
   const [issues, setIssues] = useState<LintIssue[] | null>(null)
   const key = useMemo(() => JSON.stringify(p), [p])
   useEffect(() => {
@@ -619,7 +619,7 @@ export function LintPanel({ p }: { p: Profile }) {
       </div>
       {issues.length > 0 && (
         <ul className="mt-2 space-y-1 text-sm">
-          {issues.map((i, k) => <li key={k} className={color[i.level]}>{icon[i.level]} {i.msg}</li>)}
+          {issues.map((i, k) => <li key={k} className={color[i.level]}>{icon[i.level]} {lang === 'en' ? i.msg_en ?? i.msg : i.msg}</li>)}
         </ul>
       )}
     </section>

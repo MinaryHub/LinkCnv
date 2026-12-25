@@ -227,8 +227,8 @@ def catalogue() -> dict:
 
 
 # --------------------------------------------------------------------- lint
-def _issue(level: str, path: str, msg: str) -> dict:
-    return {"level": level, "path": path, "msg": msg}
+def _issue(level: str, path: str, msg: str, msg_en: str | None = None) -> dict:
+    return {"level": level, "path": path, "msg": msg, **({"msg_en": msg_en} if msg_en else {})}
 
 
 def lint_profile(raw: dict | Profile) -> list[dict]:
@@ -343,7 +343,8 @@ def lint_profile(raw: dict | Profile) -> list[dict]:
         v = m.surface_speed_mm_s()
         if v is not None:
             out.append(_issue("info", f"motors.{i}",
-                              f"{m.name}: 최대 이송 속도 ≈ {v / 1000 * 60:.1f} m/min ({v:.0f} mm/s)"))
+                              f"{m.name}: 최대 이송 속도 ≈ {v / 1000 * 60:.1f} m/min ({v:.0f} mm/s)",
+                              f"{m.name}: top conveying speed ≈ {v / 1000 * 60:.1f} m/min ({v:.0f} mm/s)"))
             r = p.recipe
             if v > 0 and r.speed_pct > 0:
                 travel_ms = length / (v * r.speed_pct / 100) * 1000

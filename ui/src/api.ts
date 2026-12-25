@@ -47,7 +47,7 @@ export type SimSnap = {
   items: SimItem[]; length_mm: number; mm_per_s: number; released: number; diverted?: number; branch_len_mm?: number; forced_di: Record<string, boolean>
   stopper: boolean; auto_feed_ms: number; auto_feed_size: string; sizes: Record<string, ItemSize>
 }
-export type LintIssue = { level: 'error' | 'warning' | 'info'; path: string; msg: string }
+export type LintIssue = { level: 'error' | 'warning' | 'info'; path: string; msg: string; msg_en?: string }
 export type SensorRoleMeta = { id: string; label: string; label_en: string; desc: string; kind: string; nc: boolean; debounce_ms: number; position: 'start' | 'end' | 'middle' | 'divert' | null; required: boolean }
 export type MotorTypeMeta = {
   id: string; label: string; label_en: string; desc: string; drivers: string[]; fields: string[]; reg_keys: string[]

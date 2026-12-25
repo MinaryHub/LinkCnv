@@ -1,4 +1,21 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/logo-wordmark-dark.svg">
+  <img src="assets/logo-wordmark-light.svg" alt="LinkCnv" height="96">
+</picture>
+
 # LinkCnv — 컨베이어 단위 모듈 제어 소프트웨어
+
+**컨베이어를 쉽게 설정하고 운전하는 라즈베리파이 제어 프로그램입니다.** 몇 가지만 고르면 설정과 배선표가 만들어지고, 터치 화면에서 시작·정지·속도를 다룹니다. 걸림이나 고장이 나면 조치 순서를 안내하고, 장비가 없어도 3D 시뮬레이션으로 미리 시험할 수 있습니다.
+
+*Set up and run a conveyor from a Raspberry Pi: guided setup with a wiring table, a clear touch screen, step-by-step help when something jams, and a 3D simulation to try it without hardware.*
+
+| 운전 | 3D 시뮬레이션 |
+|---|---|
+| ![운전 화면](screenshots/ko/01-run.png) | ![3D 시뮬레이션](screenshots/ko/02-3d-simulation.png) |
+| **문제 해결 안내** | **쉬운 설정** |
+| ![걸림 조치 안내](screenshots/ko/03-problem-guide.png) | ![쉬운 설정](screenshots/ko/04-easy-setup.png) |
+
+더 많은 화면은 [screenshots](screenshots/README.md), 앱 등록용 문구와 로고는 [docs/app-listing.md](docs/app-listing.md) 에 있습니다.
 
 라즈베리파이 5급 저가 하드웨어에서 **컨베이어 한 대(단위 모듈)** 를 제어하고, 이 모듈들을 앞/뒤로 연결해 물류 라인을 구성하기 위한 소프트웨어입니다.
 컨베이어 구조(벨트/롤러/분기 등)는 코드가 아닌 **프로파일(설정)** 로 정의하므로, 어떤 컨베이어든 웹 UI에서 설정·조작할 수 있습니다.
