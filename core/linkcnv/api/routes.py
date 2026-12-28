@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from importlib.util import find_spec
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -313,10 +314,16 @@ async def profile_template(file: str) -> dict:
     return load_profile(p).model_dump(mode="json")
 
 
+def serial_ports() -> list[str]:
+    """RS485 / USB serial ports found on this machine (COM3, /dev/ttyUSB0 ...)."""
+    from serial.tools.list_ports import comports
+    return sorted(p.device for p in comports() if not p.device.startswith("/dev/ttyS"))
+
+
 @router.get("/config/presets")
 async def profile_presets() -> dict:
     """Sensor roles/sets and motor types with vendor examples for the setup UI."""
-    return catalogue()
+    return {**catalogue(), "serial_ports": serial_ports(), "gpio": find_spec("gpiozero") is not None}
 
 
 @router.post("/config/wizard")

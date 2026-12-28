@@ -3,6 +3,7 @@ import { useAuth } from './auth'
 import { Segmented } from './components'
 import { useI18n } from './i18n'
 import { Icon } from './icons'
+import { native } from './native'
 import { setUi, useUi, type Theme } from './ui'
 
 /** Everything about *this screen* in one place: theme, text size, language, full screen, account. */
@@ -29,6 +30,7 @@ export function DisplayMenu({ authEnabled }: { authEnabled: boolean }) {
           {row(t('글자 크기'), <Segmented size="sm" value={String(ui.scale)} onChange={(v) => setUi({ scale: +v })} options={[{ v: '100', label: t('보통') }, { v: '112', label: t('크게') }, { v: '125', label: t('아주 크게') }]} />)}
           {row(t('언어'), <Segmented size="sm" value={lang} onChange={(v) => setLang(v)} options={[{ v: 'ko', label: '한국어' }, { v: 'en', label: 'English' }]} />)}
           {document.fullscreenEnabled && row(t('전체 화면'), <button className="btn btn-sm btn-ghost" onClick={() => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); setOpen(false) }}><Icon name="expand" size={15} />{t(document.fullscreenElement ? '끄기' : '켜기')}</button>)}
+          {native && row(t('연결된 장비'), <button className="btn btn-sm btn-ghost" onClick={() => native?.chooseDevice()}>{t('다른 장비 연결')}</button>)}
           <div className="mt-2 border-t border-zinc-800 pt-3 text-sm text-zinc-400">
             {!authEnabled ? t('로그인이 꺼져 있어 누구나 모든 기능을 쓸 수 있습니다. 상세 설정의 접근 권한에서 켤 수 있습니다.')
               : auth.role === 'viewer' ? <button className="btn btn-primary w-full" onClick={() => { setOpen(false); login() }}>{t('로그인')}</button>

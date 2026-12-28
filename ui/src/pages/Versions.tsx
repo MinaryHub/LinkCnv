@@ -11,6 +11,7 @@ import { confirmDialog } from '../dialog'
 import { ROLE_LABEL } from '../auth'
 import { useI18n } from '../i18n'
 import { Icon } from '../icons'
+import { saveFile } from '../native'
 import { notify } from '../toast'
 import { beginUpdate, endUpdate, updatingFor } from '../useStatus'
 
@@ -110,12 +111,7 @@ function Detail({ id, current, snap, reload, done }: { id: number; current: numb
     const n = v.restore_diff.length
     if (await confirmDialog({ title: `${t('버전')} ${v.id}${t('(으)로 되돌릴까요?')}`, desc: `${n}${t('곳이 바뀌고 제어기가 다시 시작됩니다. 지금 설정도 기록에 남아 있어 다시 돌아올 수 있습니다. PIN과 비밀번호는 바뀌지 않습니다.')}`, action: t('되돌리기') })) run(async () => done(await api.versions.restore(v.id)))
   }
-  const save = () => {
-    const url = URL.createObjectURL(new Blob([JSON.stringify(v.data, null, 2)], { type: 'application/json' }))
-    const el = document.createElement('a')
-    el.href = url; el.download = `${v.data.module?.id ?? 'linkcnv'}-v${v.id}.json`; el.click()
-    URL.revokeObjectURL(url)
-  }
+  const save = () => saveFile(`${v.data.module?.id ?? 'linkcnv'}-v${v.id}.json`, JSON.stringify(v.data, null, 2))
   return (
     <div className="card !p-5">
       <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
@@ -209,7 +205,9 @@ function ProgramVersions({ snap }: { snap: Snapshot }) {
           </div>
           {on && <button className="btn btn-ghost" disabled={busy || st.busy || !can('ota')} onClick={() => run(async () => { const r = await api.ota.check(); setSt(r); if (r.error) throw new Error(r.error); if (!r.manifest_url) throw new Error(t('업데이트 서버 주소가 설정되지 않았습니다.')) })}><Icon name="reset" size={17} />{t('새 버전 확인')}</button>}
         </div>
-        {!on && <p className="mt-4 rounded-xl bg-zinc-800/50 p-4 text-sm leading-relaxed text-zinc-300">{t('라즈베리파이에 install.sh 로 설치하면 여기서 업데이트하고 예전 버전으로 바꿀 수 있습니다. PC나 연습 환경에서는 쓰지 않습니다.')}</p>}
+        {!on && <p className="mt-4 rounded-xl bg-zinc-800/50 p-4 text-sm leading-relaxed text-zinc-300">{st.desktop
+          ? <>{t('새 버전은 내려받기 페이지에서 받아 설치하세요. 설정은 그대로 남습니다.')} <a className="font-semibold underline" href="https://github.com/MinaryHub/LinkCnv/releases/latest" target="_blank" rel="noreferrer">{t('내려받기 페이지')}</a></>
+          : t('라즈베리파이에 install.sh 로 설치하면 여기서 업데이트하고 예전 버전으로 바꿀 수 있습니다. PC나 연습 환경에서는 쓰지 않습니다.')}</p>}
         {update && (
           <div className="mt-5 rounded-2xl bg-zinc-800/50 p-4 ring-1 ring-inset ring-line">
             <div className="flex flex-wrap items-center gap-3">

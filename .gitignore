@@ -13,3 +13,8 @@ ui/dist/
 
 # OTA signing keys must never be committed
 *.key
+
+# app packaging
+build/
+out/
+.gradle/

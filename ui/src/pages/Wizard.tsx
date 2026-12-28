@@ -2,12 +2,13 @@
    The backend (config/wizard.py) fills in channels, safe defaults and timing. */
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import type { Snapshot, WizardResult } from '../api'
+import type { Presets, Snapshot, WizardResult } from '../api'
 import { api } from '../api'
 import { Card, ErrorBar, PageHeader, Switch, useAction } from '../components'
 import { roleName } from '../guide'
 import { useI18n } from '../i18n'
 import { Icon } from '../icons'
+import { printPage } from '../native'
 import { holdProps, useJog } from '../useJog'
 
 type A = {
@@ -45,6 +46,8 @@ export default function Wizard({ snap }: { snap: Snapshot }) {
     io: snap.sim ? 'sim' : 'gpio', io_host: '192.168.0.10', drive: 'inverter', vendor: 'ls_is7', serial_port: '/dev/ttyUSB0',
     gear_ratio: null, pulley_dia_mm: null, stopper: false, lamp: true, overload_contact: false,
   }))
+  const [here, setHere] = useState<Presets | null>(null)
+  useEffect(() => { api.presets().then((p) => { setHere(p); if (p.serial_ports[0]) setA((x) => ({ ...x, serial_port: p.serial_ports[0] })) }).catch(() => {}) }, [])
   const set = <K extends keyof A>(k: K, v: A[K]) => setA((x) => ({ ...x, [k]: v }))
   const go = (n: number) => { if (n === 3) run(async () => { setRes(await api.wizard(a)); setStep(3) }); else setStep(n) }
   const busyRun = snap.state === 'running' || snap.state === 'manual'
@@ -86,6 +89,7 @@ export default function Wizard({ snap }: { snap: Snapshot }) {
           <Card title={t('센서와 출력은 어디에 연결하나요?')}>
             <Tiles value={a.io} onChange={(v) => set('io', v as A['io'])} options={[
               ['sim', '연습 (장비 없음)', '화면 안에서만 움직입니다'], ['gpio', '라즈베리파이 GPIO', 'DI/DO HAT 에 직접 연결'], ['modbus_tcp', '리모트 I/O', '네트워크 I/O 모듈 (Modbus TCP)']]} />
+            {a.io === 'gpio' && here?.gpio === false && <p className="mt-3 rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-200">{t('이 컴퓨터에는 GPIO 핀이 없습니다. 이 설정은 라즈베리파이에서만 움직입니다.')}</p>}
             {a.io === 'modbus_tcp' && <Field label="I/O 모듈 IP 주소"><input className="input" value={a.io_host} onChange={(e) => set('io_host', e.target.value)} /></Field>}
           </Card>
           {a.io !== 'sim' && (
@@ -98,7 +102,7 @@ export default function Wizard({ snap }: { snap: Snapshot }) {
                   </select>
                 </Field>
               )}
-              {['inverter', 'bldc'].includes(a.drive) && <Field label="통신 포트"><input className="input" value={a.serial_port} onChange={(e) => set('serial_port', e.target.value)} /></Field>}
+              {['inverter', 'bldc'].includes(a.drive) && <Field label="통신 포트"><input className="input" value={a.serial_port} list="ports" onChange={(e) => set('serial_port', e.target.value)} /><datalist id="ports">{here?.serial_ports.map((x) => <option key={x} value={x} />)}</datalist></Field>}
               <div className="grid gap-x-4 sm:grid-cols-2">
                 <Field label="감속비 (모르면 비워 두세요)"><input className="input" type="number" min={1} placeholder={t('자동')} value={a.gear_ratio ?? ''} onChange={(e) => set('gear_ratio', +e.target.value || null)} /></Field>
                 <Field label="구동 풀리/롤러 지름 mm (모르면 비워 두세요)"><input className="input" type="number" min={1} placeholder={t('자동')} value={a.pulley_dia_mm ?? ''} onChange={(e) => set('pulley_dia_mm', +e.target.value || null)} /></Field>
@@ -130,7 +134,7 @@ export default function Wizard({ snap }: { snap: Snapshot }) {
             ))}
           </Card>
           {a.io !== 'sim' && (
-            <Card title={t('배선표')} icon="io" actions={<button className="btn btn-sm btn-ghost" onClick={() => window.print()}>{t('인쇄')}</button>}>
+            <Card title={t('배선표')} icon="io" actions={<button className="btn btn-sm btn-ghost" onClick={printPage}>{t('인쇄')}</button>}>
               <table className="w-full text-sm">
                 <thead><tr className="text-left text-xs text-zinc-500"><th className="py-1 font-medium">{t('장치')}</th><th className="font-medium">{t('연결할 곳')}</th><th className="font-medium">{t('이름')}</th></tr></thead>
                 <tbody className="divide-y divide-zinc-800">

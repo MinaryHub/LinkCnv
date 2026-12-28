@@ -1,0 +1,13 @@
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:fillViewport="true">
+    <LinearLayout android:id="@+id/column" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center_vertical" android:padding="24dp">
+        <ImageView android:layout_width="72dp" android:layout_height="72dp" android:src="@drawable/logo" android:contentDescription="@string/app" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="20dp" android:text="@string/title" android:textColor="@color/text" android:textSize="26sp" android:textStyle="bold" />
+        <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:minLines="2" android:text="@string/help" android:textColor="@color/sub" android:textSize="16sp" android:lineSpacingMultiplier="1.15" android:accessibilityLiveRegion="polite" />
+        <Button android:id="@+id/find" android:layout_width="match_parent" android:layout_height="60dp" android:layout_marginTop="16dp" android:background="@drawable/button_main" android:text="@string/find" android:textAllCaps="false" android:textColor="@color/bg" android:textSize="18sp" android:textStyle="bold" android:stateListAnimator="@null" />
+        <LinearLayout android:id="@+id/devices" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="56dp" android:layout_marginTop="24dp" android:orientation="horizontal">
+            <EditText android:id="@+id/address" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:background="@drawable/field" android:hint="@string/address" android:imeOptions="actionGo" android:importantForAutofill="no" android:inputType="textUri" android:maxLines="1" android:paddingStart="16dp" android:paddingEnd="16dp" android:textColor="@color/text" android:textColorHint="@color/sub" android:textSize="16sp" />
+            <Button android:id="@+id/connect" android:layout_width="wrap_content" android:layout_height="match_parent" android:layout_marginStart="10dp" android:background="@drawable/button_card" android:paddingStart="22dp" android:paddingEnd="22dp" android:text="@string/connect" android:textAllCaps="false" android:textColor="@color/text" android:textSize="16sp" android:stateListAnimator="@null" />
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>

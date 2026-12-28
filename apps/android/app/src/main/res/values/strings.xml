@@ -1,0 +1,22 @@
+<resources>
+    <string name="app">LinkCnv</string>
+    <string name="title">Which conveyor?</string>
+    <string name="help">Connect to a LinkCnv controller (Raspberry Pi), or to the PC program started with “Let phones and tablets connect”. This device must be on the same network.</string>
+    <string name="find">Find conveyors</string>
+    <string name="finding">Looking on this network…</string>
+    <string name="none">Nothing found. Check that this device is on the same Wi-Fi as the controller, or type its address.</string>
+    <string name="no_network">Not connected to a network. Turn on Wi-Fi first.</string>
+    <string name="found">Tap the conveyor to open.</string>
+    <string name="address">Address, e.g. 192.168.0.10</string>
+    <string name="connect">Connect</string>
+    <string name="connecting">Connecting to %1$s…</string>
+    <string name="waiting">%1$s does not answer. Trying again…</string>
+    <string name="not_ours">%1$s answers, but it is not LinkCnv.</string>
+    <string name="bad_address">Check the address.</string>
+    <string name="other">Connect to another</string>
+    <string name="quit">Close the app</string>
+    <string name="cancel">Cancel</string>
+    <string name="saved">Saved.</string>
+    <string name="save_failed">Could not save the file.</string>
+    <string name="old_webview">This device’s web component is too old to show LinkCnv properly. Update “Android System WebView” and “Chrome” in the Play Store.</string>
+</resources>

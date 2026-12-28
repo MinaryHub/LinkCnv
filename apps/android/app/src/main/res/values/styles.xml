@@ -1,0 +1,15 @@
+<resources>
+    <color name="bg">#09090B</color>
+    <color name="tile">#12171F</color>
+    <color name="card">#18181B</color>
+    <color name="line">#3F3F46</color>
+    <color name="text">#FAFAFA</color>
+    <color name="sub">#A1A1AA</color>
+
+    <style name="App" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:colorAccent">#12B981</item>
+        <item name="android:navigationBarColor">@color/bg</item>
+        <item name="android:statusBarColor">@color/bg</item>
+    </style>
+</resources>

@@ -1,0 +1,177 @@
+# Installable apps: Windows (installer, zip), Linux (.deb, .tar.gz) and Android (.apk).
+# Each one is built and then really started and used (smoke.py). A published release gets the files attached.
+name: apps
+on:
+  push:
+    paths: ["apps/**", ".github/workflows/apps.yml", "core/pyproject.toml", "core/linkcnv/desktop.py", "ui/package.json"]
+  workflow_dispatch: {}
+  release: { types: [published] }
+permissions: { contents: write }        # attach files to the release
+defaults: { run: { shell: bash } }
+env: { PYTHONUTF8: "1" }
+
+jobs:
+  ui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Release tag matches the version
+        if: github.event_name == 'release'
+        run: python3 updater/make_manifest.py --tag "$GITHUB_REF_NAME" --check
+      - uses: pnpm/action-setup@v4
+        with: { version: 10 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm, cache-dependency-path: ui/pnpm-lock.yaml }
+      - run: cd ui && pnpm install --frozen-lockfile && pnpm build
+      - uses: actions/upload-artifact@v4
+        with: { name: ui, path: ui/dist, retention-days: 3 }
+
+  windows:
+    needs: ui
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/download-artifact@v4
+        with: { name: ui, path: ui/dist }
+      - run: pip install "./core[can,dev]" pyinstaller
+      - name: Tests on Windows (the updater only runs on a Raspberry Pi)
+        run: pytest core -q --ignore core/tests/test_updater.py
+      - run: pyinstaller --noconfirm --log-level ERROR apps/desktop/linkcnv.spec
+      - run: python apps/desktop/smoke.py dist/LinkCnv/LinkCnv.exe
+      - name: Installer and zip
+        run: |
+          V=$(python -c "import re;print(re.search(r'\"(.+)\"',open('core/linkcnv/__init__.py').read().split('__version__')[1])[1])")
+          echo "V=$V" >> "$GITHUB_ENV"
+          ISCC="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          [ -f "$ISCC" ] || choco install innosetup -y --no-progress > /dev/null
+          MSYS_NO_PATHCONV=1 "$ISCC" /Q "/DV=$V" "apps\\desktop\\installer.iss"
+          (cd dist && 7z a -bso0 "../out/LinkCnv-$V-windows-x64.zip" LinkCnv)
+          ls -l out
+      - name: Install it, use it in its own window, remove it
+        run: |
+          MSYS_NO_PATHCONV=1 "./out/LinkCnv-Setup-$V.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=setup.log || { cat setup.log; exit 1; }
+          APP="$(cygpath "$LOCALAPPDATA")/Programs/LinkCnv"
+          mkdir -p shots; pip install -q pillow
+          export SMOKE_LOOK_S=15 SMOKE_HOOK='python -c "from PIL import ImageGrab; ImageGrab.grab().save(r\"shots/win.png\")"'
+          python apps/desktop/smoke.py "$(cygpath -w "$APP/LinkCnv.exe")" --window
+          MSYS_NO_PATHCONV=1 "$APP/unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES
+          for i in $(seq 30); do [ -e "$APP/LinkCnv.exe" ] || break; sleep 1; done
+          [ ! -e "$APP/LinkCnv.exe" ] && echo "removed"
+      - name: TEMP show screens
+        if: always()
+        run: |
+          pip install -q pillow
+          python - <<'X'
+          import glob, base64, io
+          from PIL import Image
+          for f in sorted(glob.glob("shots/*.png")):
+              im = Image.open(f).convert("RGB"); im.thumbnail((1000, 1000)); b = io.BytesIO(); im.save(b, "JPEG", quality=55)
+              t = base64.b64encode(b.getvalue()).decode()
+              for i in range(0, len(t), 4000): print("SHOT", f.replace("\\", "/"), t[i:i+4000])
+          X
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: out/, retention-days: 14 }
+      - name: Attach to the release
+        if: github.event_name == 'release'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh release upload "$GITHUB_REF_NAME" out/* --clobber
+
+  linux:
+    needs: ui
+    runs-on: ubuntu-22.04               # an older system on purpose: programs built here also run on newer ones
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/download-artifact@v4
+        with: { name: ui, path: ui/dist }
+      - run: pip install "./core[can]" pyinstaller
+      - run: pyinstaller --noconfirm --log-level ERROR apps/desktop/linkcnv.spec
+      - run: python apps/desktop/smoke.py dist/LinkCnv/LinkCnv
+      - run: apps/desktop/linux-packages.sh dist out
+      - name: Install it, use it in its own window, remove it
+        run: |
+          sudo apt-get install -y -q ./out/linkcnv_*_amd64.deb > /dev/null
+          desktop-file-validate /usr/share/applications/linkcnv.desktop || true
+          xvfb-run -a python apps/desktop/smoke.py /usr/bin/linkcnv --window
+          sudo apt-get remove -y -q linkcnv > /dev/null
+          [ ! -e /opt/linkcnv ] && echo "removed"
+      - uses: actions/upload-artifact@v4
+        with: { name: linux, path: out/, retention-days: 14 }
+      - name: Attach to the release
+        if: github.event_name == 'release'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh release upload "$GITHUB_REF_NAME" out/* --clobber
+
+  android:
+    needs: ui
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: 8.14.3 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/download-artifact@v4
+        with: { name: ui, path: ui/dist }
+      - name: Signing key
+        env: { ANDROID_KEY: "${{ secrets.ANDROID_KEY }}" }
+        run: |
+          if [ -n "$ANDROID_KEY" ]; then
+            printf '%s' "$ANDROID_KEY" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/android.p12"
+            echo "ANDROID_KEY_FILE=$RUNNER_TEMP/android.p12" >> "$GITHUB_ENV"
+          elif [ "$GITHUB_EVENT_NAME" = release ]; then
+            echo "::error::Repository secret ANDROID_KEY is missing (docs/apps.md)"; exit 1
+          else
+            echo "::notice::No ANDROID_KEY: this test build is signed with a throwaway key"
+          fi
+      - run: cd apps/android && gradle --no-daemon -q assembleRelease
+      - name: Name and signature
+        run: |
+          V=$(sed -n 's/__version__ = "\(.*\)"/\1/p' core/linkcnv/__init__.py)
+          mkdir -p out && cp apps/android/app/build/outputs/apk/release/app-release.apk "out/LinkCnv-$V-android.apk"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" verify --print-certs out/*.apk | head -3
+          "$BT/aapt2" dump badging out/*.apk | grep -E "^package|sdkVersion|targetSdk|uses-permission"
+          ls -l out
+      - run: pip install ./core
+      - name: Emulator access
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Use it on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: |
+            LINKCNV_UI_DIR=$PWD/ui/dist LINKCNV_PROFILES=$PWD/profiles LINKCNV_DATA=$RUNNER_TEMP/data nohup linkcnv --host 0.0.0.0 --port 8080 > server.log 2>&1 &
+            python apps/android/smoke.py out/*.apk shots
+      - name: TEMP show screens
+        if: always()
+        run: |
+          pip install -q pillow
+          python - <<'X'
+          import glob, base64, io
+          from PIL import Image
+          for f in sorted(glob.glob("shots/*.png")):
+              im = Image.open(f).convert("RGB"); im.thumbnail((1000, 1000)); b = io.BytesIO(); im.save(b, "JPEG", quality=55)
+              t = base64.b64encode(b.getvalue()).decode()
+              for i in range(0, len(t), 4000): print("SHOT", f.replace("\\", "/"), t[i:i+4000])
+          X
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: android-screens, path: shots/, retention-days: 7, if-no-files-found: ignore }
+      - uses: actions/upload-artifact@v4
+        with: { name: android, path: out/, retention-days: 14 }
+      - name: Attach to the release
+        if: github.event_name == 'release'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh release upload "$GITHUB_REF_NAME" out/* --clobber

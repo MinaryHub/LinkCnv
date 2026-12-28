@@ -66,6 +66,7 @@ export type Presets = {
   sensor_roles: SensorRoleMeta[]; sensor_kinds: { id: string; label: string; label_en: string }[]
   sensor_sets: Record<string, { name: string; role: string }[]>; motor_types: MotorTypeMeta[]
   analog: { out_devices: AnalogDeviceMeta[]; in_devices: AnalogDeviceMeta[]; signals: string[] }
+  serial_ports: string[]; gpio: boolean
 }
 
 let _token: string | null = null

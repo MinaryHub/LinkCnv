@@ -1,0 +1,22 @@
+plugins { id 'com.android.application' }
+
+// one version number for the whole product: core/linkcnv/__init__.py
+def ver = (file('../../../core/linkcnv/__init__.py').text =~ /__version__ = "(\d+)\.(\d+)\.(\d+)"/)[0]
+def key = System.getenv('ANDROID_KEY_FILE')          // made by make_key.py; without it the APK gets a throwaway test key
+
+android {
+    namespace 'studio.minary.linkcnv'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'studio.minary.linkcnv'
+        minSdk 26
+        targetSdk 35
+        versionName "${ver[1]}.${ver[2]}.${ver[3]}"
+        versionCode ver[1].toInteger() * 10000 + ver[2].toInteger() * 100 + ver[3].toInteger()
+    }
+    signingConfigs {
+        if (key) product { storeFile file(key); storeType 'pkcs12'; storePassword 'linkcnv'; keyAlias 'linkcnv'; keyPassword 'linkcnv' }
+    }
+    buildTypes { release { signingConfig key ? signingConfigs.product : signingConfigs.debug } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}

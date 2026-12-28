@@ -28,8 +28,9 @@ class OtaClient:
     async def _call(self, op: str, **kw) -> dict:
         try:
             r, w = await asyncio.wait_for(asyncio.open_unix_connection(self.sock), timeout=1)
-        except (TimeoutError, OSError):
+        except (TimeoutError, OSError, AttributeError):      # AttributeError: Windows has no unix sockets
             return {"available_updater": False, "current": __version__,
+                    "desktop": bool(os.environ.get("LINKCNV_DESKTOP")),
                     "message": "updater service not running (dev mode)"}
         try:
             w.write((json.dumps({"op": op, **kw}) + "\n").encode())
