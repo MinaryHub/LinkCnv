@@ -77,10 +77,19 @@ LINKCNV_DATA=/tmp/B LINKCNV_DEFAULT_PROFILE=line_sim_B.yaml .venv/bin/python -m 
 
 첫 실행 시 `profiles/belt_1motor_sim.yaml` 이 활성 프로파일로 복사됩니다(`~/.linkcnv/profile.yaml`). 대시보드의 "물품 투입" 버튼으로 이송을 시뮬레이션할 수 있습니다.
 
+## 내려받기 — Windows · Linux · Android
+[릴리스 페이지](https://github.com/MinaryHub/LinkCnv/releases/latest)에서 받습니다. 자세한 내용은 [docs/apps.md](docs/apps.md).
+| 기기 | 파일 | 쓰임 |
+|---|---|---|
+| Windows 10/11 | `LinkCnv-Setup-….exe` | PC에서 연습·설정, Modbus TCP / RS485 로 직접 제어 |
+| Linux PC | `linkcnv_…_amd64.deb` 또는 `….tar.gz` | 위와 같음 |
+| Android 8 이상 | `LinkCnv-…-android.apk` | 라즈베리파이나 PC에 연결하는 조작 화면 |
+| 라즈베리파이 | 아래 설치 명령 | 현장 제어기 (GPIO, 자동 시작, 원격 업데이트) |
+
 ## 라즈베리파이 설치
 ```bash
-git clone <repo> && cd LinkCnv
-sudo ./deploy/install.sh ghcr.io/minaryhub/linkcnv 0.5.0
+git clone https://github.com/MinaryHub/LinkCnv && cd LinkCnv
+sudo ./deploy/install.sh ghcr.io/minaryhub/linkcnv 0.6.0
 # UI: http://<pi-ip>:8080  /  http://linkcnv-<serial>.local:8080
 ```
 설치 후 UI → 프로파일 → 템플릿 `belt_1motor_gpio_rtu.yaml` 을 불러와 GPIO 핀·RS485 포트·인버터 레지스터 맵을 현장에 맞게 수정하고 저장합니다.
@@ -99,6 +108,7 @@ OTA 사용 시 `/etc/linkcnv/ota_pub.key`(공개키)와 `/etc/linkcnv/updater.en
 | `updater/` | OTA 에이전트, 매니페스트 서명 툴 |
 | `deploy/` | Dockerfile, compose, systemd, install.sh |
 | `profiles/` | 컨베이어 프로파일 템플릿 |
+| `apps/` | Windows·Linux 프로그램 묶기, Android 앱 |
 | `docs/` | 아키텍처·프로토콜·하드웨어·OTA 문서 |
 
 ## 로드맵
@@ -106,4 +116,4 @@ OTA 사용 시 `/etc/linkcnv/ota_pub.key`(공개키)와 `/etc/linkcnv/updater.en
 - ~~Phase 3 상위/로봇 연계 + 라인 구성 + 플릿 OTA~~ 완료
 - ~~Phase 4~~ 완료 (EtherCAT/CANopen은 하드웨어 검증 필요)
 
-문서: [아키텍처](docs/architecture.md) · [API/프로토콜](docs/protocol.md) · [하드웨어 배선](docs/hardware.md) · [OTA](docs/ota.md)
+문서: [아키텍처](docs/architecture.md) · [API/프로토콜](docs/protocol.md) · [하드웨어 배선](docs/hardware.md) · [OTA](docs/ota.md) · [Windows·Linux·Android 앱](docs/apps.md)

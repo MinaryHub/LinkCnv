@@ -62,7 +62,8 @@ try:
     until("starts", lambda: http("/api/health")["ok"])
     print(f"     after {time.time() - t0:.1f} s, version {http('/api/health')['version']}")
     if window:
-        time.sleep(float(os.environ.get("SMOKE_LOOK_S", "6")))
+        until("its own window shows the screen", lambda: http("/api/health")["screens"] >= 1, 60)
+        time.sleep(float(os.environ.get("SMOKE_LOOK_S", "16")))         # longer than CLOSED_S in desktop.py
         check("still running while its window is open", p.poll() is None)
         if hook := os.environ.get("SMOKE_HOOK"):
             subprocess.run(hook, shell=True, check=False)

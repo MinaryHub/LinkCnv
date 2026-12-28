@@ -140,12 +140,16 @@ async def in_page():
 
 
 print(adb("install", "-r", APK).strip().splitlines()[-1])
+until("the emulator has Wi-Fi", lambda: "inet 10." in adb("shell", "ip", "-4", "addr", "show", "wlan0"), 90)
+adb("shell", "cmd", "locale", "set-app-locales", PKG, "--locales", "ko-KR")
 adb("shell", "am", "start", "-W", "-n", f"{PKG}/.MainActivity")
-pos = until("app opens", lambda: find("Find conveyors"), 90)
+pos = until("app opens", lambda: find("컨베이어 찾기"), 90)
 shot("1-connect")
 tap(pos)
 name = host("/status")["module"]["name"]
-tap(until("finds the conveyor on the network", lambda: find(re.escape(name)), 60))
+pos = until("finds the conveyor on the network", lambda: find(re.escape(name)), 60)
+shot("1b-found")
+tap(pos)
 time.sleep(4)
 asyncio.run(in_page())
 

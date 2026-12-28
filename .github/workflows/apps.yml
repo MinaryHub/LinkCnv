@@ -35,7 +35,7 @@ jobs:
         with: { python-version: "3.12" }
       - uses: actions/download-artifact@v4
         with: { name: ui, path: ui/dist }
-      - run: pip install "./core[can,dev]" pyinstaller
+      - run: pip install -e "./core[can,dev]" pyinstaller
       - name: Tests on Windows (the updater only runs on a Raspberry Pi)
         run: pytest core -q --ignore core/tests/test_updater.py
       - run: pyinstaller --noconfirm --log-level ERROR apps/desktop/linkcnv.spec
@@ -54,7 +54,7 @@ jobs:
           MSYS_NO_PATHCONV=1 "./out/LinkCnv-Setup-$V.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=setup.log || { cat setup.log; exit 1; }
           APP="$(cygpath "$LOCALAPPDATA")/Programs/LinkCnv"
           mkdir -p shots; pip install -q pillow
-          export SMOKE_LOOK_S=15 SMOKE_HOOK='python -c "from PIL import ImageGrab; ImageGrab.grab().save(r\"shots/win.png\")"'
+          export SMOKE_LOOK_S=16 SMOKE_HOOK='python -c "from PIL import ImageGrab; ImageGrab.grab().save(r\"shots/win.png\")"'
           python apps/desktop/smoke.py "$(cygpath -w "$APP/LinkCnv.exe")" --window
           MSYS_NO_PATHCONV=1 "$APP/unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES
           for i in $(seq 30); do [ -e "$APP/LinkCnv.exe" ] || break; sleep 1; done
@@ -94,7 +94,6 @@ jobs:
       - name: Install it, use it in its own window, remove it
         run: |
           sudo apt-get install -y -q ./out/linkcnv_*_amd64.deb > /dev/null
-          desktop-file-validate /usr/share/applications/linkcnv.desktop || true
           xvfb-run -a python apps/desktop/smoke.py /usr/bin/linkcnv --window
           sudo apt-get remove -y -q linkcnv > /dev/null
           [ ! -e /opt/linkcnv ] && echo "removed"

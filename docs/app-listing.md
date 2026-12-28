@@ -37,7 +37,8 @@ minary.studio 는 이 저장소의 기본 브랜치에서 아이콘과 `screensh
     "여러 모터 방식 — 인버터(Modbus, 0~10V, 4~20mA), 릴레이, 24V 모터롤러, BLDC, 서보(CANopen)를 고를 수 있습니다.",
     "버전 관리 — 설정은 저장할 때마다 기록되어 비교하고 되돌릴 수 있고, 프로그램도 이전 버전으로 바꿀 수 있습니다.",
     "라인 연결 — 여러 컨베이어를 앞뒤로 이어 물품을 넘기고, PLC·상위 시스템과 Modbus TCP·OPC UA·MQTT로 연결합니다.",
-    "모터 상태 진단 — 평소 전류와 비교해 이상이 보이면 미리 알려 줍니다."
+    "모터 상태 진단 — 평소 전류와 비교해 이상이 보이면 미리 알려 줍니다.",
+    "PC와 휴대폰에서도 — Windows·Linux 프로그램으로 연습하거나 직접 제어하고, Android 앱을 조작 화면으로 씁니다."
   ],
   "featuresEn": [
     "Easy setup — Pick the conveyor type, size, speed and connections; the other settings and a wiring table are made for you.",
@@ -47,7 +48,8 @@ minary.studio 는 이 저장소의 기본 브랜치에서 아이콘과 `screensh
     "Many kinds of motor — Inverters (Modbus, 0-10 V, 4-20 mA), relays, 24 V motor rollers, BLDC and servo (CANopen).",
     "Versions — Every save of the settings is recorded so you can compare and go back; the program can return to an earlier version too.",
     "Lines and plant systems — Hand items over between conveyors, and connect to PLCs and host systems by Modbus TCP, OPC UA and MQTT.",
-    "Motor health — Compares the current with what is usual and warns you early."
+    "Motor health — Compares the current with what is usual and warns you early.",
+    "On PCs and phones too — Practise or control from Windows and Linux, and use the Android app as an operating screen."
   ],
   "topics": [
     "conveyor",

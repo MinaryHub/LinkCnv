@@ -33,7 +33,8 @@ async def health() -> dict:
     c = ctx().controller
     age = c.snapshot()["loop_age_ms"]
     ok = age < c.profile.watchdog_ms
-    return {"ok": ok, "version": __version__, "loop_age_ms": age, "state": c.sm.state}
+    return {"ok": ok, "version": __version__, "loop_age_ms": age, "state": c.sm.state,
+            "screens": len(ctx().bus.clients)}
 
 
 # ---------------------------------------------------------------- control

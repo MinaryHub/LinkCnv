@@ -22,7 +22,7 @@ from pathlib import Path
 from urllib.request import urlopen
 
 PORTS = range(8080, 8100)
-FIRST_SCREEN_S = 120        # nobody opened the screen: give up
+FIRST_SCREEN_S = 90         # nobody opened the screen: give up
 CLOSED_S = 12               # all screens gone this long (a reload or a short sleep is fine)
 WIN = sys.platform == "win32"
 
