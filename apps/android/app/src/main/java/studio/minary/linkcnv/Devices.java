@@ -77,22 +77,31 @@ final class Devices {
         }
     }
 
-    /** Asks every address of the local network. `found` gets (name, base) from worker threads. -> false without a network */
+    /**
+     * Asks every address of the local network. `found` gets (name, base) from worker threads. -> false without a network
+     *
+     * The first round is quick. If nobody answered, the second one waits long enough for a lost first packet to be
+     * sent again (1 s), which happens on busy Wi-Fi; it stays within the 254 addresses next to this device.
+     */
     static boolean scan(Context ctx, BiConsumer<String, String> found) {
-        ExecutorService pool = Executors.newFixedThreadPool(64);
         Set<String> seen = ConcurrentHashMap.newKeySet();
+        return round(ctx, found, seen, 22, 700) && (!seen.isEmpty() || round(ctx, found, seen, 24, 2500));
+    }
+
+    private static boolean round(Context ctx, BiConsumer<String, String> found, Set<String> seen, int widest, int timeoutMs) {
+        ExecutorService pool = Executors.newFixedThreadPool(64);
         boolean any = false;
         ConnectivityManager cm = ctx.getSystemService(ConnectivityManager.class);
         for (Network n : local(cm)) {
             for (LinkAddress la : addresses(cm, n)) {
                 any = true;
-                int ip = toInt(la.getAddress()), mask = mask(Math.max(22, la.getPrefixLength()));       // at most 1022 addresses
+                int ip = toInt(la.getAddress()), mask = mask(Math.max(widest, la.getPrefixLength()));
                 for (int a = (ip & mask) + 1; a < (ip | ~mask); a++) {
                     if (a == ip) continue;
                     String base = "http://" + (a >>> 24) + "." + (a >> 16 & 255) + "." + (a >> 8 & 255) + "." + (a & 255) + ":" + PORT;
                     pool.execute(() -> {
                         try {
-                            String name = ask(n, base, 700);
+                            String name = ask(n, base, timeoutMs);
                             if (name != null && seen.add(base)) found.accept(name, base);
                         } catch (IOException ignored) {
                             // nobody there

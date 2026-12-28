@@ -87,13 +87,17 @@ class Page:
     """The page inside the app, over the WebView's debugging port (open on emulator images)."""
 
     async def __aenter__(self):
-        pid = adb("shell", "pidof", PKG).strip()
-        adb("forward", "tcp:9333", f"localabstract:webview_devtools_remote_{pid}")
-        with urllib.request.urlopen("http://127.0.0.1:9333/json", timeout=10) as r:
-            page = next(p for p in json.load(r) if p["type"] == "page")
+        page = until("the app shows a page", self.first_page, 40)
         self.ws = await websockets.connect(page["webSocketDebuggerUrl"], origin=None, max_size=None)
         self.n = 0
         return self
+
+    @staticmethod
+    def first_page():
+        pid = adb("shell", "pidof", PKG).strip()
+        adb("forward", "tcp:9333", f"localabstract:webview_devtools_remote_{pid}")
+        with urllib.request.urlopen("http://127.0.0.1:9333/json", timeout=10) as r:     # OSError until it is ready
+            return next((p for p in json.load(r) if p["type"] == "page"), None)
 
     async def __aexit__(self, *a):
         await self.ws.close()
