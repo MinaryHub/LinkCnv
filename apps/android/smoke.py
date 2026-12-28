@@ -106,7 +106,7 @@ def button(text):
 
 
 def motor():
-    return next(iter(host("/status")["motors"].values()))["running"]
+    return host("/status")["motors"][0]["running"]
 
 
 async def in_page():
