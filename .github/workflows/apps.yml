@@ -53,24 +53,10 @@ jobs:
         run: |
           MSYS_NO_PATHCONV=1 "./out/LinkCnv-Setup-$V.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=setup.log || { cat setup.log; exit 1; }
           APP="$(cygpath "$LOCALAPPDATA")/Programs/LinkCnv"
-          mkdir -p shots; pip install -q pillow
-          export SMOKE_LOOK_S=16 SMOKE_HOOK='python -c "from PIL import ImageGrab; ImageGrab.grab().save(r\"shots/win.png\")"'
           python apps/desktop/smoke.py "$(cygpath -w "$APP/LinkCnv.exe")" --window
           MSYS_NO_PATHCONV=1 "$APP/unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES
           for i in $(seq 30); do [ -e "$APP/LinkCnv.exe" ] || break; sleep 1; done
           [ ! -e "$APP/LinkCnv.exe" ] && echo "removed"
-      - name: TEMP show screens
-        if: always()
-        run: |
-          pip install -q pillow
-          python - <<'X'
-          import glob, base64, io
-          from PIL import Image
-          for f in sorted(glob.glob("shots/*.png")):
-              im = Image.open(f).convert("RGB"); im.thumbnail((1000, 1000)); b = io.BytesIO(); im.save(b, "JPEG", quality=55)
-              t = base64.b64encode(b.getvalue()).decode()
-              for i in range(0, len(t), 4000): print("SHOT", f.replace("\\", "/"), t[i:i+4000])
-          X
       - uses: actions/upload-artifact@v4
         with: { name: windows, path: out/, retention-days: 14 }
       - name: Attach to the release
@@ -128,7 +114,10 @@ jobs:
           else
             echo "::notice::No ANDROID_KEY: this test build is signed with a throwaway key"
           fi
-      - run: cd apps/android && gradle --no-daemon -q assembleRelease
+      - name: Build the app
+        run: |
+          (cd apps/android && gradle --no-daemon -q assembleRelease)
+          rm -f "$RUNNER_TEMP/android.p12"          # the steps below do not need the key
       - name: Name and signature
         run: |
           V=$(sed -n 's/__version__ = "\(.*\)"/\1/p' core/linkcnv/__init__.py)
@@ -153,18 +142,6 @@ jobs:
           script: |
             LINKCNV_UI_DIR=$PWD/ui/dist LINKCNV_PROFILES=$PWD/profiles LINKCNV_DATA=$RUNNER_TEMP/data nohup linkcnv --host 0.0.0.0 --port 8080 > server.log 2>&1 &
             python apps/android/smoke.py out/*.apk shots
-      - name: TEMP show screens
-        if: always()
-        run: |
-          pip install -q pillow
-          python - <<'X'
-          import glob, base64, io
-          from PIL import Image
-          for f in sorted(glob.glob("shots/*.png")):
-              im = Image.open(f).convert("RGB"); im.thumbnail((1000, 1000)); b = io.BytesIO(); im.save(b, "JPEG", quality=55)
-              t = base64.b64encode(b.getvalue()).decode()
-              for i in range(0, len(t), 4000): print("SHOT", f.replace("\\", "/"), t[i:i+4000])
-          X
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: android-screens, path: shots/, retention-days: 7, if-no-files-found: ignore }
