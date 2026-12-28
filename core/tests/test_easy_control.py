@@ -15,7 +15,8 @@ from linkcnv.hal.modbus import ModbusTcpDriver
 
 
 async def wait_for(cond, timeout=3.0):
-    for _ in range(int(timeout / 0.01)):
+    t = asyncio.get_running_loop().time() + timeout
+    while asyncio.get_running_loop().time() < t:
         if cond():
             return True
         await asyncio.sleep(0.01)

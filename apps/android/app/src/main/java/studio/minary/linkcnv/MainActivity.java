@@ -8,6 +8,11 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.graphics.Color;
+import android.net.ConnectivityManager;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
 import android.net.Uri;
 import android.os.Bundle;
 import android.print.PrintAttributes;
@@ -55,6 +60,7 @@ public final class MainActivity extends Activity {
     private volatile int attempt;                    // a newer attempt (or the connect screen) cancels older ones
     private ValueCallback<Uri[]> picked;
     private String toSave;
+    private ConnectivityManager.NetworkCallback onWifi;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -87,6 +93,17 @@ public final class MainActivity extends Activity {
             address.setText(last.replace("http://", "").replace(":" + Devices.PORT, ""));
             open(last);
         }
+        // Wi-Fi came (back): use the new connection for the page that is open
+        onWifi = new ConnectivityManager.NetworkCallback() {
+            @Override
+            public void onLinkPropertiesChanged(Network n, LinkProperties lp) {
+                runOnUiThread(() -> { if (web != null) Devices.bind(MainActivity.this, base); });
+            }
+        };
+        getSystemService(ConnectivityManager.class).registerNetworkCallback(new NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI).addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET)
+                .build(), onWifi);
+
         PackageInfo wv = WebView.getCurrentWebViewPackage();
         try {
             if (wv != null && Integer.parseInt(wv.versionName.split("\\.")[0]) < MIN_WEBVIEW) {
@@ -145,7 +162,7 @@ public final class MainActivity extends Activity {
         new Thread(() -> {
             while (mine == attempt && !isDestroyed()) {
                 try {
-                    String name = Devices.ask(url, 4000);
+                    String name = Devices.ask(Devices.networkOf(this, url), url, 4000);
                     runOnUiThread(() -> {
                         if (mine != attempt) return;
                         if (name == null) status.setText(getString(R.string.not_ours, shown)); else show(url);
@@ -163,6 +180,7 @@ public final class MainActivity extends Activity {
         attempt++;
         closeWeb();
         base = null;
+        Devices.bind(this, null);
         prefs.edit().remove("base").apply();
         devices.removeAllViews();
         status.setText(R.string.help);
@@ -189,6 +207,7 @@ public final class MainActivity extends Activity {
         web.setWebChromeClient(new Files());
         root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         connect.setVisibility(View.GONE);
+        Devices.bind(this, url);
         web.loadUrl(url + "/");
     }
 
@@ -320,6 +339,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         attempt++;
+        getSystemService(ConnectivityManager.class).unregisterNetworkCallback(onWifi);
         closeWeb();
         super.onDestroy();
     }

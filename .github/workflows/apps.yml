@@ -32,7 +32,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
+        with: { python-version: "3.13" }
       - uses: actions/download-artifact@v4
         with: { name: ui, path: ui/dist }
       - run: pip install -e "./core[can,dev]" pyinstaller
@@ -84,7 +84,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
+        with: { python-version: "3.13" }
       - uses: actions/download-artifact@v4
         with: { name: ui, path: ui/dist }
       - run: pip install "./core[can]" pyinstaller
@@ -114,7 +114,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: 8.14.3 }
       - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
+        with: { python-version: "3.13" }
       - uses: actions/download-artifact@v4
         with: { name: ui, path: ui/dist }
       - name: Signing key

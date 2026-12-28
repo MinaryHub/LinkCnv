@@ -45,7 +45,9 @@ def until(what, fn, timeout=60.0, every=0.5):
             pass
         time.sleep(every)
     shot("failed")
-    print(adb("logcat", "-d", "-t", "150", "*:W")[-6000:])
+    print(adb("shell", "ip", "-4", "addr"), adb("shell", "ping", "-c", "1", "-W", "2", "-I", "wlan0", "10.0.2.2"))
+    print(adb("shell", "dumpsys connectivity | grep -E 'NetworkAgentInfo' | cut -c1-400"))
+    print(adb("logcat", "-d", "--pid", adb("shell", "pidof", PKG).strip() or "1")[-5000:])
     raise SystemExit(f"FAIL {what}")
 
 
