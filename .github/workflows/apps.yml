@@ -27,6 +27,7 @@ jobs:
         with: { name: ui, path: ui/dist, retention-days: 3 }
 
   windows:
+    if: false
     needs: ui
     runs-on: windows-latest
     steps:
@@ -65,6 +66,7 @@ jobs:
         run: gh release upload "$GITHUB_REF_NAME" out/* --clobber
 
   linux:
+    if: false
     needs: ui
     runs-on: ubuntu-22.04               # an older system on purpose: programs built here also run on newer ones
     steps:
@@ -92,6 +94,7 @@ jobs:
 
   android:
     needs: ui
+    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4, 5, 6] } }
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -142,11 +145,23 @@ jobs:
           script: |
             LINKCNV_UI_DIR=$PWD/ui/dist LINKCNV_PROFILES=$PWD/profiles LINKCNV_DATA=$RUNNER_TEMP/data nohup linkcnv --host 0.0.0.0 --port 8080 > server.log 2>&1 &
             python apps/android/smoke.py out/*.apk shots
+      - name: TEMP show
+        if: failure()
+        run: |
+          pip install -q pillow
+          python - <<'X'
+          import glob, base64, io
+          from PIL import Image
+          for f in sorted(glob.glob("shots/failed.png")):
+              im = Image.open(f).convert("RGB"); im.thumbnail((800, 800)); b = io.BytesIO(); im.save(b, "JPEG", quality=50)
+              t = base64.b64encode(b.getvalue()).decode()
+              for i in range(0, len(t), 4000): print("SHOT", f, t[i:i+4000])
+          X
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: android-screens, path: shots/, retention-days: 7, if-no-files-found: ignore }
+        with: { name: "android-screens-${{ matrix.n }}", path: shots/, retention-days: 7, if-no-files-found: ignore }
       - uses: actions/upload-artifact@v4
-        with: { name: android, path: out/, retention-days: 14 }
+        with: { name: "android-${{ matrix.n }}", path: out/, retention-days: 14 }
       - name: Attach to the release
         if: github.event_name == 'release'
         env: { GH_TOKEN: "${{ github.token }}" }

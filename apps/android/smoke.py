@@ -34,6 +34,14 @@ def shot(name):
     (SHOTS / f"{name}.png").write_bytes(adb("exec-out", "screencap", "-p", binary=True))
 
 
+def failed():
+    """What a person would see right now."""
+    shot("failed")
+    print("     dump:", adb("shell", "uiautomator", "dump", "/sdcard/ui.xml").strip()[:300])
+    print("     on screen:", re.findall(r'text="([^"]+)"[^>]*?package="([^"]+)"', adb("exec-out", "cat", "/sdcard/ui.xml")))
+    print("     in front:", adb("shell", "dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'").strip())
+
+
 def until(what, fn, timeout=60.0, every=0.5):
     end = time.time() + timeout
     while time.time() < end:
@@ -44,7 +52,7 @@ def until(what, fn, timeout=60.0, every=0.5):
         except (OSError, subprocess.TimeoutExpired):
             pass
         time.sleep(every)
-    shot("failed")
+    failed()
     print(adb("shell", "ip", "-4", "addr"), adb("shell", "ping", "-c", "1", "-W", "2", "-I", "wlan0", "10.0.2.2"))
     print(adb("shell", "dumpsys connectivity | grep -E 'NetworkAgentInfo' | cut -c1-400"))
     print(adb("logcat", "-d", "--pid", adb("shell", "pidof", PKG).strip() or "1")[-5000:])
@@ -97,7 +105,7 @@ class Page:
                 print("ok  ", what, flush=True)
                 return v
             await asyncio.sleep(0.5)
-        shot("failed")
+        failed()
         raise SystemExit(f"FAIL {what}: {await self.js('document.body.innerText.slice(0,600)')}")
 
 
