@@ -62,10 +62,21 @@ def until(what, fn, timeout=60.0, every=0.5):
 def find(text):
     """Centre of a native control with this text."""
     adb("shell", "uiautomator", "dump", "/sdcard/ui.xml")
-    for node in re.findall(r"<node [^>]*>", adb("exec-out", "cat", "/sdcard/ui.xml")):
+    xml = adb("exec-out", "cat", "/sdcard/ui.xml")
+    # on a slow machine the emulator's own home screen may hang and cover the app with a message
+    hung = re.search(r"""text="([^"]*) isn't responding""", xml.replace("&apos;", "'").replace("&#39;", "'"))
+    if hung and "LinkCnv" not in hung[1]:
+        print("     closing a message about another app:", hung[1], flush=True)
+        text = "Wait"
+    for node in re.findall(r"<node [^>]*>", xml):
         if re.search(rf'text="[^"]*{text}', node):
             x1, y1, x2, y2 = map(int, re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node).groups())
-            return (x1 + x2) // 2, (y1 + y2) // 2
+            pos = (x1 + x2) // 2, (y1 + y2) // 2
+            if not hung:
+                return pos
+            tap(pos)
+            break
+    return None
 
 
 def tap(pos):
@@ -174,4 +185,6 @@ async def again():
         await p.js("LinkCnvApp.saveFile('test.json','{}')")
         until("save dialog opens", lambda: "documentsui" in adb("shell", "dumpsys", "activity", "activities"), 20)
 asyncio.run(again())
+bad = re.findall(rf"(?:ANR in|FATAL EXCEPTION.*\n.*Process:) {PKG}.*", adb("logcat", "-d"))
+assert not bad, bad
 print("ALL OK")
